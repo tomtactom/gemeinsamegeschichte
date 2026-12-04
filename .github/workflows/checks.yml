@@ -48,6 +48,6 @@ jobs:
         run: |
           php sql/migrate.php
           php sql/migrate.php
-          php -S 127.0.0.1:8080 > /tmp/story-test-server.log 2>&1 &
+          PHP_CLI_SERVER_WORKERS=4 php -S 127.0.0.1:8080 > /tmp/story-test-server.log 2>&1 &
           trap 'kill $! 2>/dev/null || true' EXIT
           python3 tests/integration.py

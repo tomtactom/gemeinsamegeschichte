@@ -3,3 +3,7 @@ DirectoryIndex index.php
 <FilesMatch "(?i)(^\.|\.(bak|sql|ini|env|log|dist|md|ya?ml|old|swp)$)">
     Require all denied
 </FilesMatch>
+
+# Deny nested hidden paths (including .git and .github), preserving ACME challenges.
+RewriteEngine On
+RewriteRule "(^|/)\\.(?!well-known(?:/|$))" - [F,NC]

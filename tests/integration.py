@@ -83,3 +83,38 @@ for _ in range(8):
 request(anonymous, admin_path, {"csrf": token(admin_login), "action": "login",
                                "admin_password": ADMIN}, expected=429)
 print("HTTP integration checks passed")
+
+# Test parallel submissions from distinct sessions at a one-contribution limit.
+from concurrent.futures import ThreadPoolExecutor
+create, _ = request(owner, "create_story.php")
+public_admin, url = post(owner, "create_story.php", create, title="Öffentliche Geschichte",
+                         participation_password=PART, admin_password=ADMIN)
+public_admin_path = url.split("/")[-1]
+public_story_path = public_admin_path.replace("admin.php", "story.php")
+post(owner, public_admin_path, public_admin, action="update", title="Öffentliche Geschichte",
+     max_sentences="1", status="ongoing")
+first, second = browser(), browser()
+first_page, _ = request(first, public_story_path)
+second_page, _ = request(second, public_story_path)
+assert 'name="sentence"' not in first_page
+first_page, _ = post(first, public_story_path, first_page, action="login", password=PART)
+second_page, _ = post(second, public_story_path, second_page, action="login", password=PART)
+
+def race(client, page, sentence):
+    try:
+        response = client.open(BASE + public_story_path, data=urllib.parse.urlencode({
+            "csrf": token(page), "action": "add", "sentence": sentence
+        }).encode(), timeout=10)
+    except urllib.error.HTTPError as error:
+        response = error
+    with response:
+        return response.code
+
+with ThreadPoolExecutor(max_workers=2) as pool:
+    a = pool.submit(race, first, first_page, "Paralleler Beitrag A")
+    b = pool.submit(race, second, second_page, "Paralleler Beitrag B")
+    assert sorted([a.result(), b.result()]) == [200, 409]
+public_view, _ = request(browser(), public_story_path)
+assert "Die gemeinsame Geschichte" in public_view
+assert ("Paralleler Beitrag A." in public_view) != ("Paralleler Beitrag B." in public_view)
+print("Concurrent contribution checks passed")

@@ -33,9 +33,10 @@ if (!in_array($_SERVER['REQUEST_METHOD'] ?? '', ['GET', 'POST', 'HEAD'], true)) 
 }
 ini_set('session.use_strict_mode', '1');
 ini_set('session.use_only_cookies', '1');
+ini_set('session.use_trans_sid', '0');
 ini_set('session.gc_maxlifetime', '604800');
 session_name('gemeinsamegeschichte_session');
-session_set_cookie_params(['lifetime'=>0,'path'=>'/','secure'=>!$local,'httponly'=>true,'samesite'=>'Lax']);
+session_set_cookie_params(['lifetime'=>0,'path'=>'/','domain'=>'','secure'=>!$local,'httponly'=>true,'samesite'=>'Lax']);
 if (!session_start()) {
     fail(500, 'Sitzung konnte nicht gestartet werden.');
 }
