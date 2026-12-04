@@ -1,0 +1,30 @@
+<?php
+declare(strict_types=1);
+require_once __DIR__ . '/../inc/functions.php';
+function check(bool $condition, string $message): void {
+    if (!$condition) {
+        throw new RuntimeException($message);
+    }
+}
+check(escape('<script>') === '&lt;script&gt;', 'XSS escaping');
+check(valid_title(str_repeat('ä', 255)), 'Unicode title');
+check(!valid_title(str_repeat('ä', 256)), 'Title limit');
+check(!valid_new_password('short'), 'Password minimum');
+check(!valid_new_password(str_repeat('ä', 37)), 'Password byte limit');
+check(normalize_sentence('Hallo!') === 'Hallo!', 'No duplicate punctuation');
+check(normalize_sentence('Hallo') === 'Hallo.', 'Punctuation added');
+check(normalize_sentence(str_repeat('ä', 299)) !== null, 'Unicode length');
+check(normalize_sentence(str_repeat('ä', 300)) === null, 'Punctuation included in limit');
+check(normalize_sentence(' ') === null, 'Empty input');
+check(safe_image_url('javascript:alert(1)') === null, 'Unsafe scheme');
+check(safe_image_url('https://cdn.pixabay.com.evil.example/a.jpg') === null, 'Host allowlist');
+check(safe_image_url('https://cdn.pixabay.com/a.jpg') !== null, 'Allowed image');
+$_SESSION = [];
+$story = ['id'=>1,'is_private'=>1,'status'=>'completed','participation_password_hash'=>'hash','admin_password_hash'=>'admin'];
+check(!can_read($story), 'Completed private story remains private');
+check(!can_write($story), 'Anonymous writes denied');
+$_SESSION['grants']['participation'][1] = ['expires'=>time()+60,'proof'=>hash('sha256','hash')];
+check(can_read($story) && can_write($story), 'Authorized participant');
+$story['participation_password_hash'] = 'changed';
+check(!can_read($story), 'Changed password revokes grant');
+echo "Unit tests passed\n";

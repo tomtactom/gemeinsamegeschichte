@@ -1,19 +1,27 @@
--- sql/schema.sql
-
+-- New installations. Existing installations: use migrate.php.
 CREATE TABLE IF NOT EXISTS stories (
     id INT AUTO_INCREMENT PRIMARY KEY,
     title VARCHAR(255) NOT NULL,
     participation_password_hash VARCHAR(255) NOT NULL,
     admin_password_hash VARCHAR(255) NOT NULL,
-    is_private BOOLEAN DEFAULT FALSE,
-    status ENUM('ongoing', 'completed', 'locked') DEFAULT 'ongoing',
-    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-);
-
+    is_private BOOLEAN NOT NULL DEFAULT FALSE,
+    status ENUM('ongoing','completed','locked') NOT NULL DEFAULT 'ongoing',
+    max_sentences INT NULL,
+    background_image_url VARCHAR(2048) NULL,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 CREATE TABLE IF NOT EXISTS sentences (
     id INT AUTO_INCREMENT PRIMARY KEY,
     story_id INT NOT NULL,
     sentence TEXT NOT NULL,
-    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    INDEX story_order (story_id, created_at, id),
     FOREIGN KEY (story_id) REFERENCES stories(id) ON DELETE CASCADE
-);
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+CREATE TABLE IF NOT EXISTS rate_limits (
+    bucket CHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+    window_start BIGINT UNSIGNED NOT NULL,
+    attempts INT UNSIGNED NOT NULL,
+    PRIMARY KEY (bucket, window_start),
+    INDEX rate_expiry (window_start)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
