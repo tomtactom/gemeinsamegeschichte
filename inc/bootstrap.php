@@ -11,7 +11,13 @@ set_exception_handler(static function(Throwable $e): void {
         $cause = $e->getPrevious();
         error_log('Geschichtenplattform startup: ' . $e->diagnostic . ($cause ? ' [' . get_class($cause) . ':' . $cause->getCode() . ']' : ''));
         if (!headers_sent()) {
-            fail(503, $e->getMessage() . ' (Fehlercode: ' . $e->diagnostic . ')');
+            if ($e->diagnostic === 'DB-CONFIG' && !defined('STORY_SETUP_MODE') && ($_SERVER['REQUEST_METHOD'] ?? '') === 'GET') {
+                header('Location: setup.php', true, 303);
+                exit;
+            }
+            http_response_code(503);
+            echo '<!doctype html><html lang="de"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Einrichtung</title><link rel="stylesheet" href="css/styles.css"><main><h1>Die Anwendung ist derzeit nicht verfügbar</h1><p>' . escape($e->getMessage()) . ' (Fehlercode: ' . escape($e->diagnostic) . ')</p><p><a href="setup.php">Einrichtungsassistent öffnen</a></p></main></html>';
+            exit;
         }
     }
     error_log('Geschichtenplattform: ' . get_class($e) . ' code=' . $e->getCode() . ' at ' . basename($e->getFile()) . ':' . $e->getLine());
@@ -52,5 +58,7 @@ $_SESSION['csrf'] ??= bin2hex(random_bytes(32));
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     csrf_check();
 }
-$conn = connect_database();
-ensure_schema($conn);
+if (!defined('STORY_SETUP_MODE')) {
+    $conn = connect_database();
+    ensure_schema($conn);
+}

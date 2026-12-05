@@ -39,13 +39,13 @@ function database_config(): array {
     return [];
 }
 
-function connect_database(): mysqli {
+function connect_database(?array $provided = null): mysqli {
     if (PHP_VERSION_ID < 80200 || !extension_loaded('mysqli') || !extension_loaded('mbstring') || !method_exists('mysqli', 'execute_query')) {
         throw new StartupException('PHP-RUNTIME', 'Die PHP-Umgebung benötigt mindestens PHP 8.2 mit mysqli (mysqlnd) und mbstring.');
     }
-    $config = database_config();
-    $read = static function(string $name, string $default = '') use ($config): string {
-        $value = getenv($name);
+    $config = $provided ?? database_config();
+    $read = static function(string $name, string $default = '') use ($config, $provided): string {
+        $value = $provided === null ? getenv($name) : false;
         return $value !== false && $value !== '' ? $value : (string)($config[$name] ?? $default);
     };
     $user = $read('STORY_DB_USER');

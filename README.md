@@ -2,7 +2,15 @@
 
 Kooperative Geschichtenplattform für PHP 8.6, HTML5 / HTML Living Standard und modulare CSS-Standards. Keine CDN-Abhängigkeiten für die Benutzeroberfläche.
 
-## Installation (Plesk / Apache)
+## Installation im Browser (Plesk)
+1. Webhook deployen, HTTPS aktivieren, PHP mit mysqli/mysqlnd und mbstring auswählen.
+2. `/setup.php` öffnen. Im Plesk-Dateimanager den Ordner `private` neben dem Website-Verzeichnis anlegen (außerhalb aller Webroots) und PHP Schreibzugriff erlauben.
+3. Die angezeigte einmalige Bestätigungsdatei im privaten Ordner anlegen, Code hineinkopieren und im Browser bestätigen. Keine Programmierung erforderlich.
+4. Eine vorhandene Datenbank auswählen oder in Plesk eine neue Datenbank samt Benutzer anlegen. Host, Port, Datenbankname, Benutzer und Passwort im Assistenten eingeben. Optional Pixabay-Schlüssel eintragen. Der Assistent prüft die Verbindung, ergänzt fehlende Tabellen/Spalten und speichert die Zugangsdaten atomar im privaten Ordner. Die Datenbank benötigt bei der Erstinstallation CREATE/ALTER.
+5. Die Website öffnen. Die Einrichtung ist gesperrt; Reparatur erfordert eine neue Bestätigung. Externe Umgebungsvariablen haben Vorrang und werden nicht überschrieben. Der Assistent kann ohne Plesk-Zugriff weder den Datenbankserver noch PHP-Erweiterungen verwalten.
+6. Bei bestehender Datenbank vor der Einrichtung eine Sicherung in Plesk erstellen. Keine echten Zugangsdaten oder Bestätigungsdateien in das Repository oder den Webroot legen.
+
+## Manuelle Installation (Plesk / Apache)
 - PHP 8.6 mit mysqli (mysqlnd), mbstring und optional cURL; HTTPS aktivieren. Die CI prüft auch PHP 8.4 und 8.5; die verwendeten PHP-Funktionen setzen mindestens PHP 8.2 voraus.
 - Datenbank und Benutzer anlegen; Zugangsdaten über STORY_DB_HOST (Standard localhost), STORY_DB_PORT, STORY_DB_USER, STORY_DB_PASSWORD und STORY_DB_NAME in der PHP-Prozessumgebung setzen. Alternativ STORY_CONFIG_FILE auf eine PHP-Datei **außerhalb** des Webroots setzen, die ein Array mit diesen Schlüsseln zurückgibt. Dateiberechtigungen restriktiv konfigurieren. CLI und Web-PHP benötigen die gleiche Konfiguration.
 - Für Plesk ohne zusätzliche PHP-Umgebungsvariablen: `inc/config.example.php` in das private Verzeichnis neben `httpdocs` kopieren, als `gemeinsamegeschichte.php` speichern und die tatsächlichen Datenbankdaten eintragen. Diese Datei liegt außerhalb des Webroots und wird nicht vom Git-Webhook überschrieben. Alternativ wird `gemeinsamegeschichte.config.php` direkt neben dem Projektverzeichnis erkannt. Keine echten Zugangsdaten in Git speichern.

@@ -21,7 +21,7 @@ function redirect(string $url, string $message = ''): never {
 
 function input(string $name): string {
     $value = $_POST[$name] ?? '';
-    if (!is_string($value) || !mb_check_encoding($value, 'UTF-8') || str_contains($value, "\0")) {
+    if (!is_string($value) || !preg_match('//u', $value) || str_contains($value, "\0")) {
         fail(400, 'Ungültige Eingabe.');
     }
     return $value;
@@ -163,6 +163,9 @@ function safe_image_url(mixed $url): ?string {
 
 function analyze_and_set_background(mysqli $db, int $id): void {
     $key = getenv('STORY_PIXABAY_KEY');
+    if (!$key) {
+        $key = database_config()['STORY_PIXABAY_KEY'] ?? '';
+    }
     if (!$key || !function_exists('curl_init')) {
         return;
     }
