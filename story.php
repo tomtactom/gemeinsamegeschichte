@@ -51,7 +51,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $part=filter_var(input('part'),FILTER_VALIDATE_INT,['options'=>['min_range'=>0]]);
         $parts=story_text_parts($conn,$id);
         if ($part===false || !isset($parts[$part])) fail(400,'Ungültiger Audioabschnitt.');
-        $cacheKey=audio_cache_key(service_setting('STORY_ELEVENLABS_VOICE','JBFqnCBsd6RMkjVDRZzb'),$parts[$part]);
+        [$apiKey,$voice,$model]=eleven_config();
+        $cacheKey=audio_cache_key($voice,$parts[$part],$model,$apiKey);
         $cached=$conn->execute_query('SELECT audio FROM story_audio WHERE story_id=? AND cache_key=?',[$id,$cacheKey])->fetch_assoc();
         if ($cached) { header('Content-Type: audio/mpeg'); echo $cached['audio']; exit; }
         rate_limit($conn,'speech-generation',30,3600);
@@ -65,7 +66,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             if ($cached) $audio=$cached['audio'];
             else {
                 rate_limit($conn,'speech-installation',100,86400,true);
-                [$audio,$problem]=eleven_audio($parts[$part]);
+                [$audio,$problem,$usedProfile]=eleven_audio($parts[$part]);
                 if ($audio!==null) {
                     try {
                         $conn->begin_transaction();
@@ -78,6 +79,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
         } finally { $conn->execute_query('SELECT RELEASE_LOCK(?)',[$lock]); }
         if ($audio===null) fail(502,$problem??'ElevenLabs konnte kein Audio erzeugen.');
+        if (isset($usedProfile)&&is_array($usedProfile)) header('X-Narration-Model: '.$usedProfile[1]);
         header('Content-Type: audio/mpeg'); echo $audio; exit;
     } elseif ($action === 'login') {
         if (login($conn, $story, 'participation', input('password'))) {

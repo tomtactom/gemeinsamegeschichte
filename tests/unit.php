@@ -74,3 +74,18 @@ check(story_cover_svg('forest',42)!==story_cover_svg('ocean',42),'Distinct theme
 check(audio_cache_key('voice-a','Text.')!==audio_cache_key('voice-b','Text.'),'Voice cache isolation');
 check(audio_cache_key('voice-a','Text.')!==audio_cache_key('voice-a','Other.'),'Text cache isolation');
 check(str_contains(eleven_error(401),'API-Schlüssel'),'Meaningful service diagnostic');
+
+check(eleven_error_code('{"detail":{"type":"validation_error","code":"voice_not_found","message":"secret"}}')==='voice_not_found','Provider error code parsed');
+check(eleven_error_kind(400,'quota_exceeded')==='quota','Quota not mistaken for model error');
+check(eleven_error_kind(400,'invalid_model_id')==='model','Model error classification');
+$attempts=[];
+[$audio,$err,$profile]=eleven_generate('Hallo.','oldvoice','eleven_multilingual_v2',function($v,$m,$fmt,$t)use(&$attempts){$attempts[]=[$v,$m,$fmt];return $m==='eleven_flash_v2_5'?[200,'audio/mpeg','MP3']:[400,'application/json','{"detail":{"status":"model_not_found"}}'];},fn()=>[]);
+check($audio==='MP3'&&$err===null&&$profile[1]==='eleven_flash_v2_5'&&count($attempts)===2,'Automatically recover model');
+$attempts=[];
+[$audio,$err,$profile]=eleven_generate('Hallo.','removed','eleven_multilingual_v2',function($v,$m,$fmt,$t)use(&$attempts){$attempts[]=$v;return $v==='available'?[200,'audio/mpeg','MP3']:[404,'application/json','{"detail":{"code":"voice_not_found"}}'];},fn()=>['available']);
+check($audio==='MP3'&&$profile[0]==='available'&&count($attempts)===2,'Automatically recover missing voice');
+$attempts=0;
+[$audio,$err]=eleven_generate('Hallo.','voice','eleven_multilingual_v2',function()use(&$attempts){$attempts++;return [400,'application/json','{"detail":{"status":"quota_exceeded","message":"DO NOT SHOW SECRET"}}'];},fn()=>[]);
+check($audio===null&&$attempts===1&&str_contains($err,'Kontingent')&&!str_contains($err,'SECRET'),'Stop on quota and redact upstream text');
+check(eleven_available_voices(['voices'=>[['voice_id'=>'personal','category'=>'cloned'],['voice_id'=>'stock','category'=>'premade']]])===['stock'],'Never select cloned voice automatically');
+check(audio_cache_key('v','Text.','eleven_flash_v2_5','a')!==audio_cache_key('v','Text.','eleven_multilingual_v2','a'),'Model isolation');

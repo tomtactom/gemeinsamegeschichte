@@ -273,18 +273,18 @@ function page_start(string $title): void {
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title><?= escape($title) ?> · Geschichtenplattform</title>
-<link rel="stylesheet" href="css/styles.css">
-<script src="js/main.js" defer></script>
+<link rel="stylesheet" href="css/styles.css?v=<?= (int)filemtime(__DIR__.'/../css/styles.css') ?>">
+<script src="js/main.js?v=<?= (int)filemtime(__DIR__.'/../js/main.js') ?>" defer></script>
 </head>
 <body>
 <a class="skip-link" href="#main">Zum Inhalt</a>
-<header class="site-header"><nav aria-label="Hauptnavigation"><a class="brand" href="index.php"><span class="brand-mark" aria-hidden="true">G.</span><span>Gemeinsame<br>Geschichte</span></a><div class="nav-actions"><a class="nav-link" href="index.php">Entdecken</a><a class="button" href="create_story.php">＋ Neue Geschichte</a></div></nav></header>
+<header class="site-header"><nav aria-label="Hauptnavigation"><a class="brand" href="index.php"><span class="brand-mark" aria-hidden="true">G.</span><span>Gemeinsame<br>Geschichte</span></a><div class="nav-actions"><a class="nav-link" href="index.php#stories">Entdecken</a><a class="button" href="create_story.php">＋ Neue Geschichte</a></div></nav></header>
 <main id="main" tabindex="-1">
 <?php if ($flash !== ''): ?><p class="notice" role="status"><?= escape($flash) ?></p><?php endif;
 }
 
 function page_end(): void {
-    echo '</main><footer><span>Ein Satz führt zum nächsten.</span> <a href="index.php">Zur Übersicht</a></footer></body></html>';
+    echo '</main><footer><span>Gemeinsame Geschichte · Ein Satz führt zum nächsten.</span><span><a href="index.php">Übersicht</a> · <a href="setup.php">Setup</a></span></footer></body></html>';
 }
 
 function error_notice(string $error): void {
@@ -337,8 +337,7 @@ function service_setting(string $name, string $default = ''): string {
     return (string)(database_config()[$name] ?? $default);
 }
 function speech_enabled(): bool {
-    return function_exists('curl_init') && service_setting('STORY_ELEVENLABS_KEY') !== '' &&
-        preg_match('/^[a-zA-Z0-9_-]{1,80}$/D', service_setting('STORY_ELEVENLABS_VOICE', 'JBFqnCBsd6RMkjVDRZzb')) === 1;
+    return function_exists('curl_init') && trim(service_setting('STORY_ELEVENLABS_KEY')) !== '';
 }
 function story_text_parts(mysqli $db, int $id): array {
     $rows = $db->execute_query('SELECT sentence FROM sentences WHERE story_id=? ORDER BY id', [$id]);
@@ -556,31 +555,140 @@ function story_cover_svg(string $theme,int $id): string {
     return '<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="560" viewBox="0 0 1200 560"><defs><linearGradient id="sky" x2="0" y2="1"><stop stop-color="'.$sky.'"/><stop offset="1" stop-color="'.$mid.'"/></linearGradient></defs><rect width="1200" height="560" fill="url(#sky)"/><circle cx="'.$sun.'" cy="130" r="74" fill="#fff1cf" opacity=".77"/><path d="M0 385Q210 230 430 365T820 330T1200 355V560H0Z" fill="'.$mid.'" opacity=".85"/>'.$art.'<path d="M0 470Q260 400 510 480T1200 445V560H0Z" fill="'.$dark.'" opacity=".9"/></svg>';
 }
 
-function eleven_error(int $status): string {
-    return match($status) {
-        0 => 'ElevenLabs ist vom Server aus nicht erreichbar (Netzwerk/TLS).',
-        400,422 => 'ElevenLabs hat die Anfrage abgelehnt. Stimme und Modell im Setup prüfen.',
-        401,403 => 'ElevenLabs: API-Schlüssel, Berechtigung für Text-to-Speech oder Voice-ID prüfen.',
-        402,429 => 'ElevenLabs: Kontingent, Tarif oder Anfragelimit erreicht.',
-        404 => 'ElevenLabs: Die konfigurierte Stimme ist nicht verfügbar.',
-        default => 'ElevenLabs ist momentan nicht verfügbar (HTTP '.$status.').',
+// Only allow known identifiers and never surface arbitrary upstream text or secrets.
+function eleven_identifier(string $value): bool { return preg_match('/^[a-zA-Z0-9_-]{1,80}$/D',$value)===1; }
+function eleven_error_code(string $body): string {
+    $data=json_decode($body,true);
+    $detail=$data['detail']??null;
+    if (!is_array($detail)) return '';
+    foreach (['code','status','type'] as $field) {
+        $value=$detail[$field]??null;
+        if (is_string($value) && preg_match('/^[a-zA-Z0-9_]{1,80}$/D',$value)) {
+            if (in_array($value,['invalid_request','validation_error','not_found','permission_denied'],true)) continue;
+            return strtolower($value);
+        }
+    }
+    foreach (['code','status','type'] as $field) {
+        $value=$detail[$field]??null;
+        if (is_string($value) && preg_match('/^[a-zA-Z0-9_]{1,80}$/D',$value)) return strtolower($value);
+    }
+    return '';
+}
+function eleven_error_kind(int $http,string $code): string {
+    if (in_array($code,['quota_exceeded','insufficient_credits','credit_limit_exceeded','subscription_required','paid_plan_required','free_tier_usage_exceeded','detected_unusual_activity'],true)||$http===402) return 'quota';
+    if (in_array($code,['invalid_api_key','missing_api_key','invalid_credentials','missing_permissions','missing_permission','unauthorized'],true)||$http===401) return 'auth';
+    if (in_array($code,['voice_not_found','invalid_voice_id','voice_access_denied','voice_not_available','voice_not_allowed','voice_requires_subscription','voice_not_fine_tuned','voice_not_verified','voice_permission_denied'],true)) return 'voice';
+    if (in_array($code,['model_not_found','invalid_model_id','model_access_denied','model_not_supported','invalid_model','unsupported_model','model_not_available','model_requires_subscription'],true)) return 'model';
+    if (in_array($code,['invalid_output_format','unsupported_output_format','output_format_not_supported'],true)) return 'format';
+    if (in_array($code,['max_character_limit_exceeded','text_too_long','character_limit_exceeded'],true)) return 'length';
+    if (in_array($code,['too_many_concurrent_requests','system_busy','rate_limit_exceeded','too_many_requests'],true)||$http===429) return 'busy';
+    if ($http===404) return 'voice';
+    if ($http===400||$http===422) return 'request';
+    if ($http===403) return 'auth';
+    if ($http===0||$http>=500) return 'network';
+    return 'unknown';
+}
+function eleven_error(int $status,string $code=''): string {
+    $message=match(eleven_error_kind($status,$code)) {
+        'quota'=>'ElevenLabs: Guthaben, Freikontingent oder Tarifbeschränkung. Bitte im ElevenLabs-Konto prüfen.',
+        'auth'=>'ElevenLabs: API-Schlüssel oder Text-to-Speech-Berechtigung fehlt. Bitte im Setup prüfen.',
+        'voice'=>'ElevenLabs: Keine der versuchten Stimmen ist für diesen Schlüssel verfügbar.',
+        'model'=>'ElevenLabs: Kein kompatibles Sprachmodell ist für diesen Schlüssel verfügbar.',
+        'format'=>'ElevenLabs: Kein unterstütztes MP3-Ausgabeformat gefunden.',
+        'length'=>'ElevenLabs: Das Zeichenlimit des Kontos ist zu niedrig für diesen Audioabschnitt.',
+        'busy'=>'ElevenLabs ist gerade ausgelastet. Erneut auf Play drücken.',
+        'network'=>'ElevenLabs ist derzeit vom Server aus nicht erreichbar oder antwortet nicht zuverlässig.',
+        default=>'ElevenLabs hat die Anfrage auch mit kompatiblen Alternativen abgelehnt.',
     };
+    return $message.' (HTTP '.$status.($code!==''?', '.$code:'').')';
+}
+function eleven_config(): array {
+    $key=trim(service_setting('STORY_ELEVENLABS_KEY'));
+    $voice=trim(service_setting('STORY_ELEVENLABS_VOICE','JBFqnCBsd6RMkjVDRZzb'));
+    $model=trim(service_setting('STORY_ELEVENLABS_MODEL','eleven_multilingual_v2'));
+    if (!eleven_identifier($voice)) $voice='JBFqnCBsd6RMkjVDRZzb';
+    if (!in_array($model,['eleven_multilingual_v2','eleven_flash_v2_5','eleven_turbo_v2_5'],true)) $model='eleven_multilingual_v2';
+    return [$key,$voice,$model];
+}
+function eleven_profile_key(string $key,string $voice,string $model): string {
+    return hash('sha256','eleven-profile-v3:'.$key."\n".$voice."\n".$model);
+}
+function eleven_http(string $path,string $key,?array $payload=null,int $timeout=18): array {
+    $buffer='';
+    $ch=curl_init('https://api.elevenlabs.io'.$path);
+    curl_setopt_array($ch,[CURLOPT_CONNECTTIMEOUT=>4,CURLOPT_TIMEOUT=>$timeout,CURLOPT_FOLLOWLOCATION=>false,CURLOPT_PROTOCOLS_STR=>'https',
+        CURLOPT_HTTPHEADER=>['xi-api-key: '.$key,'Content-Type: application/json','Accept: '.($payload===null?'application/json':'audio/mpeg')],
+        CURLOPT_WRITEFUNCTION=>static function($ch,string $chunk) use (&$buffer): int { if(strlen($buffer)+strlen($chunk)>8000000)return 0;$buffer.=$chunk;return strlen($chunk); }]);
+    if ($payload!==null) curl_setopt_array($ch,[CURLOPT_POST=>true,CURLOPT_POSTFIELDS=>json_encode($payload,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE)]);
+    $ok=curl_exec($ch);
+    return [$ok===false?0:(int)curl_getinfo($ch,CURLINFO_RESPONSE_CODE),(string)curl_getinfo($ch,CURLINFO_CONTENT_TYPE),$buffer];
+}
+function eleven_available_voices(array $data): array {
+    $voices=[];
+    foreach (($data['voices']??[]) as $item) {
+        $id=$item['voice_id']??'';
+        // Never automatically choose a personal or cloned voice.
+        if (!is_string($id)||!eleven_identifier($id)||($item['category']??'')!=='premade') continue;
+        $voices[]=$id;
+    }
+    return array_values(array_unique($voices));
+}
+// Bounded recovery state machine. HTTP transport is injectable for offline tests.
+function eleven_generate(string $text,string $voice,string $model,callable $send,callable $discover,?array $remembered=null): array {
+    $initial=[$voice,$model,'mp3_44100_128'];
+    $queue=[];
+    if (is_array($remembered)&&count($remembered)===3&&eleven_identifier((string)$remembered[0])&&in_array($remembered[1],['eleven_multilingual_v2','eleven_flash_v2_5','eleven_turbo_v2_5'],true)&&in_array($remembered[2],['mp3_44100_128','mp3_22050_32'],true)) $queue[]=$remembered;
+    $queue[]=$initial;
+    $seen=[];$last=[400,''];$discovered=false;$attempts=0;$busyRetry=false;
+    while ($queue && $attempts<5) {
+        $profile=array_shift($queue); [$v,$m,$format]=$profile;
+        $signature=implode(':',$profile);
+        if (isset($seen[$signature])) continue;
+        $seen[$signature]=true;$attempts++;
+        [$http,$type,$body]=$send($v,$m,$format,$text);
+        if ($http===200&&str_starts_with($type,'audio/')&&$body!=='') return [$body,null,$profile];
+        $code=eleven_error_code($body);$last=[$http,$code];$kind=eleven_error_kind($http,$code);
+        // No paid retry after an ambiguous timeout or server error.
+        if (in_array($kind,['auth','quota','length','network','unknown'],true)) break;
+        if ($kind==='busy') {
+            if (!$busyRetry&&$code==='too_many_concurrent_requests') {$busyRetry=true;unset($seen[$signature]);array_unshift($queue,$profile);continue;}
+            break;
+        }
+        if ($kind==='voice'||$kind==='request') {
+            $alternatives=['JBFqnCBsd6RMkjVDRZzb','EXAVITQu4vr4xnSDxMaL'];
+            if (!$discovered&&$kind==='voice') {$discovered=true;$alternatives=array_merge($discover(),$alternatives);}
+            foreach(array_slice(array_values(array_unique($alternatives)),0,3) as $alt) if ($alt!==$v) $queue[]=[$alt,$m,$format];
+        }
+        if (in_array($kind,['model','request'],true)) {
+            $other=$m==='eleven_flash_v2_5'?'eleven_multilingual_v2':'eleven_flash_v2_5';
+            array_unshift($queue,[$v,$other,$format]);
+            $queue[]=[$v,'eleven_turbo_v2_5',$format];
+        }
+        if ($kind==='format'||$kind==='request') if ($format!=='mp3_22050_32') array_unshift($queue,[$v,$m,'mp3_22050_32']);
+    }
+    return [null,eleven_error($last[0],$last[1]),null];
 }
 function eleven_audio(string $text): array {
-    $key=service_setting('STORY_ELEVENLABS_KEY');
-    $voice=service_setting('STORY_ELEVENLABS_VOICE','JBFqnCBsd6RMkjVDRZzb');
-    if (!speech_enabled() || preg_match('/[\r\n]/',$key)) return [null,'ElevenLabs im Setup konfigurieren (API-Schlüssel, Voice-ID und PHP-cURL).'];
-    $buffer='';
-    $ch=curl_init('https://api.elevenlabs.io/v1/text-to-speech/'.rawurlencode($voice).'?output_format=mp3_44100_128');
-    curl_setopt_array($ch,[CURLOPT_CONNECTTIMEOUT=>5,CURLOPT_TIMEOUT=>50,CURLOPT_FOLLOWLOCATION=>false,CURLOPT_PROTOCOLS_STR=>'https',CURLOPT_POST=>true,
-        CURLOPT_HTTPHEADER=>['xi-api-key: '.$key,'Content-Type: application/json','Accept: audio/mpeg'],
-        CURLOPT_POSTFIELDS=>json_encode(['text'=>$text,'model_id'=>'eleven_multilingual_v2'],JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE),
-        CURLOPT_WRITEFUNCTION=>static function($ch,string $chunk) use (&$buffer): int { if(strlen($buffer)+strlen($chunk)>8000000)return 0;$buffer.=$chunk;return strlen($chunk); }]);
-    $ok=curl_exec($ch); $code=(int)curl_getinfo($ch,CURLINFO_RESPONSE_CODE);$type=(string)curl_getinfo($ch,CURLINFO_CONTENT_TYPE);
-    if($ok===false || $code!==200 || !str_starts_with($type,'audio/') || $buffer===''){
-        error_log('ElevenLabs audio failed: HTTP '.$code.' curl '.curl_errno($ch));
-        return [null,eleven_error($code)];
+    [$key,$voice,$model]=eleven_config();
+    if (!speech_enabled()||preg_match('/[\r\n]/',$key)) return [null,'ElevenLabs im Setup konfigurieren (API-Schlüssel und PHP-cURL).',null];
+    $db=$GLOBALS['conn']??null;$fingerprint=eleven_profile_key($key,$voice,$model);$remembered=null;
+    if ($db instanceof mysqli) {
+        $row=$db->execute_query("SELECT value FROM service_settings WHERE name='ELEVEN_RESOLVED_PROFILE'")->fetch_assoc();
+        $saved=json_decode($row['value']??'',true);
+        if (($saved['fingerprint']??null)===$fingerprint) $remembered=$saved['profile']??null;
     }
-    return [$buffer,null];
+    $send=static fn($v,$m,$format,$text)=>eleven_http('/v1/text-to-speech/'.rawurlencode($v).'?output_format='.rawurlencode($format),$key,['text'=>$text,'model_id'=>$m],25);
+    $discover=static function()use($key):array {
+        [$http,,$body]=eleven_http('/v2/voices?page_size=30',$key,null,6);
+        return $http===200?eleven_available_voices(json_decode($body,true)??[]):[];
+    };
+    [$audio,$error,$profile]=eleven_generate($text,$voice,$model,$send,$discover,$remembered);
+    if ($audio!==null && $db instanceof mysqli) {
+        try {$db->execute_query("INSERT INTO service_settings(name,value) VALUES ('ELEVEN_RESOLVED_PROFILE',?) ON DUPLICATE KEY UPDATE value=VALUES(value)",[json_encode(['fingerprint'=>$fingerprint,'profile'=>$profile],JSON_THROW_ON_ERROR)]);}
+        catch(Throwable $e){error_log('ElevenLabs profile cache unavailable');}
+    } elseif ($error!==null) error_log('ElevenLabs synthesis failed: '.$error);
+    return [$audio,$error,$profile];
 }
-function audio_cache_key(string $voice,string $text): string {return hash('sha256','eleven_multilingual_v2:mp3_44100_128:'.$voice."\n".$text);}
+function audio_cache_key(string $voice,string $text,string $model='eleven_multilingual_v2',string $key=''): string {
+    return hash('sha256','eleven-profile-audio-v3:'.eleven_profile_key($key,$voice,$model)."\n".$text);
+}

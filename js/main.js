@@ -266,7 +266,7 @@ if (player && document.getElementById('speech-enabled')) {
             if(!r.headers.get('Content-Type')?.startsWith('audio/'))throw Error('ElevenLabs hat keine Audiodatei geliefert.');
             const blob=await r.blob();if(!active||run!==generation)return;
             clear();url=URL.createObjectURL(blob);audio.src=url;audio.hidden=false;loading=false;start.disabled=false;
-            status.textContent='Abschnitt '+(index+1)+' von '+player.dataset.parts;
+            status.textContent='Abschnitt '+(index+1)+' von '+player.dataset.parts;const model=r.headers.get('X-Narration-Model');if(model)status.textContent+=' · '+model.replaceAll('_',' ');
             try{await audio.play();}catch{showPlay();status.textContent+=' · Auf Play drücken.';}
         }catch(e){if(run===generation){reset();status.textContent=e.message||'ElevenLabs momentan nicht verfügbar.';}}
     }
@@ -307,7 +307,7 @@ if(integrations){
             const r=await fetch('setup.php',{method:'POST',credentials:'same-origin',body:new URLSearchParams({csrf:integrations.dataset.csrf,action:button.dataset.integrationTest})});
             if(!r.ok){const message=await r.text();throw Error(message.length<400?message:'Test fehlgeschlagen (HTTP '+r.status+').');}
             if(r.headers.get('Content-Type')?.startsWith('audio/')){
-                if(url)URL.revokeObjectURL(url);url=URL.createObjectURL(await r.blob());audio.src=url;audio.hidden=false;status.textContent='ElevenLabs liefert eine Audiodatei.';await audio.play().catch(()=>{});
+                if(url)URL.revokeObjectURL(url);url=URL.createObjectURL(await r.blob());audio.src=url;audio.hidden=false;status.textContent='ElevenLabs liefert Audio · '+(r.headers.get('X-Narration-Model')||'kompatibles Modell')+' · Voice-ID '+(r.headers.get('X-Narration-Voice')||'konfiguriert');await audio.play().catch(()=>{});
             }else status.textContent=await r.text();
         }catch(e){status.textContent=e.message;}finally{buttons.forEach(b=>b.disabled=false);}
     }));
@@ -317,7 +317,7 @@ if(integrations){
 const modeOptions = document.querySelectorAll('input[name="play_mode"]');
 const localCountField = document.getElementById('local-count-field');
 if (localCountField && modeOptions.length) {
-    const updateMode = () => { localCountField.hidden = !document.querySelector('input[name="play_mode"][value="local"]').checked; };
+    const updateMode = () => { const local=document.querySelector('input[name="play_mode"][value="local"]').checked;localCountField.hidden=!local;const count=localCountField.querySelector('input');count.disabled=!local; };
     modeOptions.forEach(input=>input.addEventListener('change',updateMode)); updateMode();
 }
 document.querySelectorAll('[data-confirm]').forEach(button=>button.addEventListener('click',event=>{if(!window.confirm(button.dataset.confirm))event.preventDefault();}));
@@ -330,4 +330,20 @@ if(titleRound){
         if(r.ok&&(await r.json()).status==='completed')location.reload();
     }catch{}finally{checking=false;}},3000);
     window.addEventListener('pageshow',e=>{if(e.persisted)location.reload();});
+}
+
+const creator=document.getElementById('create-story-form');
+if(creator){
+    const summary=()=>{
+        const e=creator.elements;
+        document.getElementById('preview-title').textContent=e.title.value.trim()||'Noch ohne Titel';
+        document.getElementById('preview-mode').textContent=e.play_mode.value==='local'?(e.local_count.value||'2')+' Personen · ein Gerät':'Mehrere Geräte';
+        document.getElementById('preview-size').textContent=e.sentences_per_turn.value||'2';
+        document.getElementById('preview-access').textContent=e.is_private.value==='1'?'Privat':'Öffentlich';
+        document.getElementById('preview-password').textContent=e.participation_password.value?'Mit Passwort':'Ohne Passwort';
+        document.getElementById('preview-finish').textContent=e.participant_finish.checked?'Auch Teilnehmende':'Verwaltung / Satzlimit';
+    };
+    creator.addEventListener('input',summary);creator.addEventListener('change',summary);summary();
+    creator.addEventListener('submit',()=>{const button=document.getElementById('create-submit');button.disabled=true;button.textContent='Geschichte wird erstellt …';});
+    window.addEventListener('pageshow',()=>{const button=document.getElementById('create-submit');button.disabled=false;button.textContent='Geschichte erstellen →';summary();});
 }

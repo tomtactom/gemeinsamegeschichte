@@ -44,9 +44,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             rate_limit($conn,'integration-test',10,3600);
             if ($action==='test_eleven') {
                 rate_limit($conn,'speech-installation',100,86400,true);
-                [$sample,$message]=eleven_audio('Hallo. Dies ist ein kurzer Test deiner ElevenLabs-Erzählstimme.');
+                [$sample,$message,$profile]=eleven_audio('Hallo. Dies ist ein kurzer Test deiner ElevenLabs-Erzählstimme.');
                 if ($sample===null) fail(502,$message??'Audio-Test fehlgeschlagen.');
-                header('Content-Type: audio/mpeg');echo $sample;exit;
+                header('X-Narration-Model: '.$profile[1]);header('X-Narration-Voice: '.$profile[0]);header('Content-Type: audio/mpeg');echo $sample;exit;
             }
             $key=service_setting('STORY_PIXABAY_KEY');
             if ($key==='' || !function_exists('curl_init')) fail(503,'Pixabay-Schlüssel oder PHP-cURL fehlt.');
@@ -58,12 +58,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         } else {
             if (!setup_service_authorized()) fail(403,'Setup-Anmeldung erforderlich.');
             $updates=[];
-            foreach (['STORY_PIXABAY_KEY'=>'pixabay','STORY_ELEVENLABS_KEY'=>'elevenlabs','STORY_ELEVENLABS_VOICE'=>'elevenvoice'] as $name=>$field) {
+            foreach (['STORY_PIXABAY_KEY'=>'pixabay','STORY_ELEVENLABS_KEY'=>'elevenlabs','STORY_ELEVENLABS_VOICE'=>'elevenvoice','STORY_ELEVENLABS_MODEL'=>'elevenmodel'] as $name=>$field) {
                 if (getenv($name)!==false && getenv($name)!=='') continue;
                 $value=trim(input($field));
-                if (input('remove_'.$field)==='1' && $name!=='STORY_ELEVENLABS_VOICE') { $updates[$name]=''; continue; }
+                if (input('remove_'.$field)==='1' && in_array($field,['pixabay','elevenlabs'],true)) { $updates[$name]=''; continue; }
                 if ($value==='') continue;
-                if (strlen($value)>512 || preg_match('/[\r\n]/',$value) || ($field==='elevenvoice' && !preg_match('/^[a-zA-Z0-9_-]{1,80}$/D',$value))) { fail(422,'Ungültige API-Angabe.'); }
+                if (($field==='elevenmodel' && !in_array($value,['eleven_multilingual_v2','eleven_flash_v2_5','eleven_turbo_v2_5'],true)) || strlen($value)>512 || preg_match('/[\r\n]/',$value) || ($field==='elevenvoice' && !preg_match('/^[a-zA-Z0-9_-]{1,80}$/D',$value))) { fail(422,'Ungültige API-Angabe.'); }
                 $updates[$name]=$value;
             }
             $conn->begin_transaction();
@@ -173,6 +173,8 @@ page_start('Einrichtungsassistent');
 <?php if ($envLocked): ?><p class="hint">Durch Serverumgebung vorgegeben.</p><?php else: ?><label class="check"><input type="checkbox" name="remove_<?= $field ?>" value="1"> Integration deaktivieren</label><?php endif; ?>
 <?php endforeach; ?>
 <label for="integration-voice">ElevenLabs Voice-ID</label><input id="integration-voice" name="elevenvoice" maxlength="80" placeholder="<?= escape(service_setting('STORY_ELEVENLABS_VOICE','JBFqnCBsd6RMkjVDRZzb')) ?>">
+<label for="integration-model">Bevorzugtes Sprachmodell</label><select id="integration-model" name="elevenmodel" <?= getenv('STORY_ELEVENLABS_MODEL')?'disabled':'' ?>><?php foreach(['eleven_multilingual_v2'=>'Multilingual v2 · Erzählen','eleven_flash_v2_5'=>'Flash v2.5 · Schnell','eleven_turbo_v2_5'=>'Turbo v2.5'] as $modelId=>$modelLabel): ?><option value="<?= escape($modelId) ?>" <?= service_setting('STORY_ELEVENLABS_MODEL','eleven_multilingual_v2')===$modelId?'selected':'' ?>><?= escape($modelLabel) ?></option><?php endforeach; ?></select>
+<p class="hint">Kompatibilitätsautomatik: Bei einer eindeutig abgelehnten Stimme oder einem Modell werden alternative ElevenLabs-Konfigurationen getestet. Eine erfolgreiche Kombination wird für folgende Abschnitte gemerkt. Keine automatische Gerätestimme.</p>
 <p class="hint">Die Schlüssel werden serverseitig in der Datenbank gespeichert. Private Geschichten bleiben standardmäßig von ElevenLabs ausgeschlossen. Eine ausdrückliche Freigabe je Geschichte ist möglich. API-Kontingente können verbraucht werden.</p><button type="submit">Integrationen speichern</button></form>
 <div class="integration-tests" id="integration-tests" data-csrf="<?= escape($_SESSION['csrf']) ?>"><h3>Verbindung testen</h3><button type="button" class="secondary" data-integration-test="test_pixabay">Pixabay testen</button> <button type="button" class="secondary" data-integration-test="test_eleven">ElevenLabs-Stimme testen</button><audio id="test-audio" controls hidden></audio><p id="integration-status" role="status"></p><p class="hint">Der Stimmtest verwendet einen kurzen Beispielsatz und kann API-Kontingent verbrauchen.</p></div>
 <form method="post" action="setup.php"><?php csrf_field(); ?><button name="action" value="service_logout" type="submit" class="secondary">Setup abmelden</button></form>

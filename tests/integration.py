@@ -235,3 +235,9 @@ private_csrf=re.search(r'id="speech-csrf" value="([a-f0-9]{64})"',view).group(1)
 request(shared,private_path,{"csrf":private_csrf,"action":"speech","part":"0","consent":"1"},expected=403)
 request(outsider,private_path+"&view=image&fallback=1",expected=404)
 print("Audio configuration and private authorization checks passed")
+
+landing,_=request(browser(),"index.php")
+assert 'class="hero landing-hero"' in landing and "library-cover" in landing and "id=\"stories\"" in landing
+creation,_=request(browser(),"create_story.php")
+assert 'id="create-story-form"' in creation and 'id="preview-title"' in creation
+print("New library and creation layout present")
