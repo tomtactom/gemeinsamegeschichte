@@ -577,8 +577,8 @@ function eleven_error_code(string $body): string {
 function eleven_error_kind(int $http,string $code): string {
     if (in_array($code,['quota_exceeded','insufficient_credits','credit_limit_exceeded','subscription_required','paid_plan_required','free_tier_usage_exceeded','detected_unusual_activity'],true)||$http===402) return 'quota';
     if (in_array($code,['invalid_api_key','missing_api_key','invalid_credentials','missing_permissions','missing_permission','unauthorized'],true)||$http===401) return 'auth';
-    if (in_array($code,['voice_not_found','invalid_voice_id','voice_access_denied','voice_not_available','voice_not_allowed','voice_requires_subscription','voice_not_fine_tuned','voice_not_verified','voice_permission_denied'],true)) return 'voice';
-    if (in_array($code,['model_not_found','invalid_model_id','model_access_denied','model_not_supported','invalid_model','unsupported_model','model_not_available','model_requires_subscription'],true)) return 'model';
+    if (in_array($code,['voice_not_found','invalid_voice_id','voice_access_denied','voice_not_available','voice_not_allowed','voice_requires_subscription','voice_not_fine_tuned','voice_not_verified','voice_permission_denied','voice_not_available_for_free_users','voice_not_available_for_model','voice_not_supported_for_model','voice_not_in_library'],true)) return 'voice';
+    if (in_array($code,['model_not_found','invalid_model_id','model_access_denied','model_not_supported','invalid_model','unsupported_model','model_not_available','model_requires_subscription','model_can_not_do_text_to_speech','model_cannot_do_text_to_speech','model_not_allowed'],true)) return 'model';
     if (in_array($code,['invalid_output_format','unsupported_output_format','output_format_not_supported'],true)) return 'format';
     if (in_array($code,['max_character_limit_exceeded','text_too_long','character_limit_exceeded'],true)) return 'length';
     if (in_array($code,['too_many_concurrent_requests','system_busy','rate_limit_exceeded','too_many_requests'],true)||$http===429) return 'busy';
@@ -639,8 +639,8 @@ function eleven_generate(string $text,string $voice,string $model,callable $send
     $queue=[];
     if (is_array($remembered)&&count($remembered)===3&&eleven_identifier((string)$remembered[0])&&in_array($remembered[1],['eleven_multilingual_v2','eleven_flash_v2_5','eleven_turbo_v2_5'],true)&&in_array($remembered[2],['mp3_44100_128','mp3_22050_32'],true)) $queue[]=$remembered;
     $queue[]=$initial;
-    $seen=[];$last=[400,''];$discovered=false;$attempts=0;$busyRetry=false;
-    while ($queue && $attempts<5) {
+    $seen=[];$last=[400,''];$discovered=false;$attempts=0;$busyRetry=false;$deadline=microtime(true)+45;
+    while ($queue && $attempts<5 && microtime(true)<$deadline) {
         $profile=array_shift($queue); [$v,$m,$format]=$profile;
         $signature=implode(':',$profile);
         if (isset($seen[$signature])) continue;
@@ -651,20 +651,26 @@ function eleven_generate(string $text,string $voice,string $model,callable $send
         // No paid retry after an ambiguous timeout or server error.
         if (in_array($kind,['auth','quota','length','network','unknown'],true)) break;
         if ($kind==='busy') {
-            if (!$busyRetry&&$code==='too_many_concurrent_requests') {$busyRetry=true;unset($seen[$signature]);array_unshift($queue,$profile);continue;}
+            if (!$busyRetry&&$code==='too_many_concurrent_requests') {$busyRetry=true;usleep(800000);unset($seen[$signature]);array_unshift($queue,$profile);continue;}
             break;
         }
         if ($kind==='voice'||$kind==='request') {
             $alternatives=['JBFqnCBsd6RMkjVDRZzb','EXAVITQu4vr4xnSDxMaL'];
             if (!$discovered&&$kind==='voice') {$discovered=true;$alternatives=array_merge($discover(),$alternatives);}
-            foreach(array_slice(array_values(array_unique($alternatives)),0,3) as $alt) if ($alt!==$v) $queue[]=[$alt,$m,$format];
+            $voiceProfiles=[];
+            foreach(array_slice(array_values(array_unique($alternatives)),0,3) as $alt) if ($alt!==$v) $voiceProfiles[]=[$alt,$m,$format];
+            if($kind==='voice') $queue=array_merge($voiceProfiles,$queue);
+            else $queue=array_merge($queue,$voiceProfiles);
         }
         if (in_array($kind,['model','request'],true)) {
             $other=$m==='eleven_flash_v2_5'?'eleven_multilingual_v2':'eleven_flash_v2_5';
             array_unshift($queue,[$v,$other,$format]);
             $queue[]=[$v,'eleven_turbo_v2_5',$format];
         }
-        if ($kind==='format'||$kind==='request') if ($format!=='mp3_22050_32') array_unshift($queue,[$v,$m,'mp3_22050_32']);
+        if ($kind==='format'||$kind==='request') if ($format!=='mp3_22050_32') {
+            if ($kind==='format') array_unshift($queue,[$v,$m,'mp3_22050_32']);
+            else $queue[]=[$v,$m,'mp3_22050_32'];
+        }
     }
     return [null,eleven_error($last[0],$last[1]),null];
 }
@@ -677,9 +683,16 @@ function eleven_audio(string $text): array {
         $saved=json_decode($row['value']??'',true);
         if (($saved['fingerprint']??null)===$fingerprint) $remembered=$saved['profile']??null;
     }
-    $send=static fn($v,$m,$format,$text)=>eleven_http('/v1/text-to-speech/'.rawurlencode($v).'?output_format='.rawurlencode($format),$key,['text'=>$text,'model_id'=>$m],25);
-    $discover=static function()use($key):array {
-        [$http,,$body]=eleven_http('/v2/voices?page_size=30',$key,null,6);
+    $deadline=microtime(true)+45;
+    $send=static function($v,$m,$format,$text)use($key,$deadline):array{
+        $remaining=(int)floor($deadline-microtime(true));
+        if($remaining<2)return [0,'',''];
+        return eleven_http('/v1/text-to-speech/'.rawurlencode($v).'?output_format='.rawurlencode($format),$key,['text'=>$text,'model_id'=>$m],min(25,$remaining));
+    };
+    $discover=static function()use($key,$deadline):array {
+        $remaining=(int)floor($deadline-microtime(true));
+        if($remaining<2)return [];
+        [$http,,$body]=eleven_http('/v2/voices?page_size=30',$key,null,min(6,$remaining));
         return $http===200?eleven_available_voices(json_decode($body,true)??[]):[];
     };
     [$audio,$error,$profile]=eleven_generate($text,$voice,$model,$send,$discover,$remembered);

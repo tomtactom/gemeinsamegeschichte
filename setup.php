@@ -128,6 +128,7 @@ page_start('Einrichtungsassistent');
 <li>PHP <?= escape(PHP_VERSION) ?> · <?= PHP_VERSION_ID >= 80200 ? 'Bereit' : 'PHP 8.2 oder neuer auswählen' ?></li>
 <li>MySQLi (mysqlnd) · <?= extension_loaded('mysqli') && method_exists('mysqli','execute_query') ? 'Bereit' : 'In Plesk aktivieren' ?></li>
 <li>mbstring · <?= extension_loaded('mbstring') ? 'Bereit' : 'In Plesk aktivieren' ?></li>
+<li>cURL (Pixabay &amp; ElevenLabs) · <?= function_exists('curl_init') ? 'Bereit' : 'Optional: in Plesk aktivieren' ?></li>
 <li>Konfigurationsspeicher · <?= $dir !== null && is_writable($dir) ? 'Bereit' : 'Kein beschreibbarer Speicher verfügbar' ?></li>
 </ul>
 <?php if ($dir === null || !is_writable($dir)): ?>

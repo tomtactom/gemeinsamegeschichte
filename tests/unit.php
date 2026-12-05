@@ -89,3 +89,16 @@ $attempts=0;
 check($audio===null&&$attempts===1&&str_contains($err,'Kontingent')&&!str_contains($err,'SECRET'),'Stop on quota and redact upstream text');
 check(eleven_available_voices(['voices'=>[['voice_id'=>'personal','category'=>'cloned'],['voice_id'=>'stock','category'=>'premade']]])===['stock'],'Never select cloned voice automatically');
 check(audio_cache_key('v','Text.','eleven_flash_v2_5','a')!==audio_cache_key('v','Text.','eleven_multilingual_v2','a'),'Model isolation');
+
+$attempts=[];
+[$audio,$err,$profile]=eleven_generate('Hallo.','voice','eleven_multilingual_v2',function($v,$m,$fmt,$t)use(&$attempts){$attempts[]=$fmt;return $fmt==='mp3_22050_32'?[200,'audio/mpeg','MP3']:[400,'application/json','{"detail":{"code":"invalid_output_format"}}'];},fn()=>[]);
+check($audio==='MP3'&&$profile[2]==='mp3_22050_32'&&count($attempts)===2,'Automatically recover output format');
+$attempts=0;
+[$audio,$err]=eleven_generate('Hallo.','voice','eleven_multilingual_v2',function()use(&$attempts){$attempts++;return [0,'',''];},fn()=>[]);
+check($audio===null&&$attempts===1,'Do not repeat ambiguous network failure');
+$attempts=0;
+[$audio,$err]=eleven_generate('Hallo.','voice','eleven_multilingual_v2',function()use(&$attempts){$attempts++;return [401,'application/json','{"detail":{"code":"invalid_api_key"}}'];},fn()=>[]);
+check($audio===null&&$attempts===1,'No repeated requests for invalid keys');
+$attempts=[];
+[$audio,$err]=eleven_generate('Hallo.','voice','eleven_multilingual_v2',function($v,$m,$f,$t)use(&$attempts){$attempts[]=$v;return $v==='available'?[200,'audio/mpeg','MP3']:[400,'application/json','{"detail":{"code":"voice_not_found"}}'];},fn()=>['available'],['available','eleven_flash_v2_5','mp3_22050_32']);
+check($audio==='MP3'&&$attempts===['available'],'Use successful remembered combination first');
