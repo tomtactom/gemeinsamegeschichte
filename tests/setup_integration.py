@@ -41,20 +41,8 @@ else:
     raise RuntimeError("Setup server did not start")
 
 assert url.endswith("setup.php")
-assert "Serverzugriff bestätigen" in page
-request(client, "setup.php", {"action": "verify"}, 403)
-post(client, "setup.php", page, 403, action="install")
-filename = re.search(r'geschichte-setup-[a-f0-9]{24}\.txt', page).group()
-challenge = re.search(r'<code class="setup-code">([a-f0-9]{48})</code>', page).group(1)
-proof = private / filename
-proof.write_text("invalid")
-page, _ = post(client, "setup.php", page, action="verify")
-assert "Inhalt stimmt nicht" in page
-proof.write_text(challenge)
-page, _ = post(client, "setup.php", page, action="verify")
-assert "Serverzugriff bestätigt" in page and not proof.exists()
-alien, _ = request(other, "setup.php")
-post(other, "setup.php", alien, 403, action="install")
+assert "Datenbank verbinden" in page
+request(client, "setup.php", {"action": "install"}, 403)
 fields = {"action":"install", "host":os.environ["STORY_DB_HOST"],
           "port":os.environ["STORY_DB_PORT"], "name":os.environ["STORY_DB_NAME"],
           "user":os.environ["STORY_DB_USER"], "password":os.environ["STORY_DB_PASSWORD"],
@@ -71,7 +59,7 @@ assert "Migrationstest" in view
 locked, _ = request(other, "setup.php")
 assert "Bereits eingerichtet" in locked and 'name="password"' not in locked
 repair, _ = request(other, "setup.php?repair=1")
-assert "Serverzugriff bestätigen" in repair
+assert "Bereits eingerichtet" in repair
 post(other, "setup.php?repair=1", repair, 403, **fields)
 assert config.exists()
-print("Setup installation, private storage, legacy data and takeover protection passed")
+print("Browser setup, private storage, legacy data and post-install lock passed")

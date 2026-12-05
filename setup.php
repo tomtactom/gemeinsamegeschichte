@@ -5,7 +5,6 @@ require_once __DIR__ . '/inc/bootstrap.php';
 require_once __DIR__ . '/inc/setup_helpers.php';
 
 $error = '';
-$repair = isset($_GET['repair']) && $_GET['repair'] === '1';
 $external = setup_external_environment();
 $dir = setup_directory();
 $runtime = PHP_VERSION_ID >= 80200 && extension_loaded('mysqli') && extension_loaded('mbstring') && method_exists('mysqli', 'execute_query');
@@ -13,44 +12,27 @@ $configured = false;
 $configError = false;
 try {
     $existing = database_config();
-    $configured = !empty($existing['STORY_DB_USER']) && !empty($existing['STORY_DB_NAME']);
+    $configured = $existing !== [];
     unset($existing);
 } catch (Throwable $e) {
     $configError = true;
 }
 $installed = $configured || $configError || $external;
-$verified = setup_authorized();
 $fields = ['host'=>'localhost','port'=>'3306','name'=>'','user'=>''];
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $action = input('action');
-    if ($action === 'cancel') {
-        unset($_SESSION['setup_verified_until'], $_SESSION['setup_challenge']);
-        redirect('setup.php');
-    }
-    if ($external || !$runtime || $dir === null || !is_writable($dir) || ($installed && !$repair)) {
+    if ($installed || !$runtime || $dir === null || !is_writable($dir)) {
         fail(403, 'Die Einrichtung ist gesperrt oder die Voraussetzungen sind nicht erfüllt.');
     }
-    if ($action === 'verify') {
-        try {
-            if (setup_verify($dir, setup_challenge())) {
-                redirect('setup.php' . ($repair ? '?repair=1' : ''));
-            }
-            $error = 'Bestätigungsdatei nicht gefunden oder Inhalt stimmt nicht überein. Prüfe Namen und Ordner.';
-        } catch (StartupException $e) {
-            $error = $e->getMessage();
-        }
-    } elseif ($action === 'install') {
-        if (!$verified) {
-            fail(403, 'Bestätige zunächst den Zugriff auf den privaten Serverordner.');
-        }
+    if ($action === 'install') {
         foreach ($fields as $key => $default) {
             $fields[$key] = trim(input($key));
         }
         $password = input('password');
         $pixabay = trim(input('pixabay'));
         $port = filter_var($fields['port'], FILTER_VALIDATE_INT, ['options'=>['min_range'=>1,'max_range'=>65535]]);
-        if (!preg_match('/\A[a-zA-Z0-9._:-]{1,253}\z/D', $fields['host']) || $port === false
+        if (!in_array($fields['host'], ['localhost', '127.0.0.1', '::1'], true) || $port !== 3306
             || $fields['name'] === '' || strlen($fields['name']) > 64 || $fields['user'] === '' || strlen($fields['user']) > 128
             || strlen($password) > 1024 || strlen($pixabay) > 256 || input('backup') !== '1') {
             $error = 'Prüfe die Datenbankangaben und bestätige den Hinweis zur Datensicherung.';
@@ -61,10 +43,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 'STORY_DB_PASSWORD'=>$password, 'STORY_PIXABAY_KEY'=>$pixabay,
             ];
             try {
-                $connection = connect_database($config);
-                ensure_schema($connection);
-                $connection->close();
-                setup_save_config($dir, $config, $repair);
+                setup_save_config($dir, $config);
                 unset($_SESSION['setup_verified_until'], $_SESSION['setup_challenge'], $_SESSION['grants']);
                 session_regenerate_id(true);
                 $_SESSION['csrf'] = bin2hex(random_bytes(32));
@@ -103,41 +82,22 @@ page_start('Einrichtungsassistent');
 </section>
 <?php if ($external): ?>
 <section class="panel"><h2>Serverkonfiguration aktiv</h2><p>Diese Installation verwendet externe Server-Einstellungen. Der Assistent überschreibt sie nicht. Für die Einrichtung über dieses Formular entferne zunächst die betreffenden STORY_DB- bzw. STORY_CONFIG_FILE-Einstellungen in Plesk.</p><a class="button" href="index.php">Zur Website</a></section>
-<?php elseif ($installed && !$repair): ?>
+<?php elseif ($installed): ?>
 <section class="panel"><h2><?= $configError ? 'Konfiguration überprüfen' : 'Bereits eingerichtet' ?></h2>
-<p>Die Einrichtung ist gesperrt. Zur Änderung der Datenbankverbindung ist eine erneute Bestätigung des Serverzugriffs erforderlich.</p>
+<p>Die Einrichtung ist abgeschlossen und gegen erneute Installation gesperrt.</p>
 <p><a class="button" href="index.php">Website öffnen</a></p>
-<a href="setup.php?repair=1">Datenbankverbindung reparieren</a>
+<p class="hint">Bei geänderten Zugangsdaten kann die Konfiguration im privaten Serverordner aktualisiert werden.</p>
 </section>
 <?php elseif ($runtime && $dir !== null && is_writable($dir)): ?>
-<?php if (!$verified): $challenge = setup_challenge(); ?>
-<section class="panel">
-<h2>2. Serverzugriff bestätigen</h2>
-<p>Damit niemand Fremdes die Installation übernehmen kann, erstelle mit dem Plesk-Dateimanager im privaten Ordner eine Textdatei. Dafür sind keine Programmierkenntnisse erforderlich.</p>
-<ol>
-<li>Öffne Plesk → Dateien → <code>private</code>.</li>
-<li>Erstelle eine neue Datei mit diesem Namen:<p><code class="setup-code"><?= escape(setup_proof_name($challenge)) ?></code></p></li>
-<li>Füge diesen einmaligen Bestätigungscode als einzigen Inhalt ein und speichere die Datei:<p><code class="setup-code"><?= escape($challenge['code']) ?></code></p></li>
-<li>Kehre hierher zurück und klicke auf „Serverzugriff bestätigen“.</li>
-</ol>
-<p class="hint">Der Code ist 20 Minuten gültig. Die Datei wird nach erfolgreicher Bestätigung automatisch entfernt.</p>
-<form action="setup.php<?= $repair ? '?repair=1' : '' ?>" method="post">
-<?php csrf_field(); ?><button type="submit" name="action" value="verify">Serverzugriff bestätigen</button>
-</form>
-</section>
-<?php else: ?>
-<section class="panel">
-<h2>2. Serverzugriff bestätigt</h2>
-<p>Dein Zugriff wurde erfolgreich überprüft.</p>
-</section>
-<form class="panel" action="setup.php<?= $repair ? '?repair=1' : '' ?>" method="post">
-<h2>3. Datenbank verbinden</h2>
+<p class="notice" role="status">Die Erstinstallation ist öffentlich erreichbar, bis sie abgeschlossen ist. Richte die Website direkt nach der Bereitstellung ein.</p>
+<form class="panel" action="setup.php" method="post">
+<h2>2. Datenbank verbinden</h2>
 <p>Öffne in Plesk den Bereich <strong>Datenbanken</strong>. Wähle die bisherige Datenbank aus, um vorhandene Geschichten zu erhalten. Für eine neue Installation lege dort über „Datenbank hinzufügen“ eine Datenbank und einen Datenbankbenutzer an.</p>
 <?php csrf_field(); ?>
 <input type="hidden" name="action" value="install">
-<label for="host">Datenbankserver</label><input id="host" name="host" value="<?= escape($fields['host']) ?>" required maxlength="253">
-<p class="hint">Auf vielen Plesk-Servern ist das localhost. Verwende den in Plesk angezeigten Datenbankserver.</p>
-<label for="port">Port</label><input id="port" name="port" type="number" min="1" max="65535" value="<?= escape($fields['port']) ?>" required>
+<label for="host">Datenbankserver</label><select id="host" name="host"><?php foreach (['localhost','127.0.0.1','::1'] as $host): ?><option value="<?= escape($host) ?>" <?= $fields['host'] === $host ? 'selected' : '' ?>><?= escape($host) ?></option><?php endforeach; ?></select>
+<p class="hint">Für die Browserinstallation stehen lokale Datenbankserver zur Verfügung. Externe Datenbanken können über die Serverkonfiguration eingebunden werden.</p>
+<label for="port">Port</label><input id="port" name="port" type="number" min="3306" max="3306" value="3306" readonly required>
 <label for="name">Datenbankname</label><input id="name" name="name" value="<?= escape($fields['name']) ?>" required maxlength="64">
 <label for="user">Datenbankbenutzer</label><input id="user" name="user" value="<?= escape($fields['user']) ?>" required maxlength="128" autocomplete="off">
 <label for="password">Datenbankpasswort</label><input id="password" name="password" type="password" maxlength="1024" autocomplete="off">
@@ -146,7 +106,6 @@ page_start('Einrichtungsassistent');
 <button type="submit">Verbindung prüfen und installieren</button>
 <p class="hint">Die Zugangsdaten werden ausschließlich im privaten Serverordner gespeichert, nicht in Git und nicht im Browser.</p>
 </form>
-<form method="post" action="setup.php"><?php csrf_field(); ?><button type="submit" name="action" value="cancel">Einrichtung abbrechen</button></form>
-<?php endif; endif; ?>
+<?php endif; ?>
 </div>
 <?php page_end(); ?>

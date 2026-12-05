@@ -1,8 +1,8 @@
 <?php
 declare(strict_types=1);
 
-// The installation cannot be claimed by the first arbitrary web visitor.
-// Proof of control of a private server directory is required before any DB connection.
+// Browser-only first installation: anyone with access before installation can claim it.
+// Restrict connections to local MySQL and never overwrite an existing configuration.
 function setup_external_environment(): bool {
     foreach (['STORY_CONFIG_FILE','STORY_DB_HOST','STORY_DB_PORT','STORY_DB_USER','STORY_DB_NAME','STORY_DB_PASSWORD'] as $name) {
         $value = getenv($name);
@@ -17,6 +17,12 @@ function setup_directory(): ?string {
     $candidate = dirname(__DIR__, 2) . '/private';
     $root = realpath(dirname(__DIR__));
     $documentRoot = !empty($_SERVER['DOCUMENT_ROOT']) ? realpath($_SERVER['DOCUMENT_ROOT']) : $root;
+    if ($root !== false && $documentRoot !== false && !file_exists($candidate) && !is_link($candidate)) {
+        $parent = realpath(dirname($candidate));
+        if ($parent !== false && $parent !== $documentRoot && !str_starts_with($parent, $documentRoot . DIRECTORY_SEPARATOR)) {
+            @mkdir($candidate, 0700);
+        }
+    }
     $dir = @realpath($candidate);
     if ($dir === false || $root === false || $documentRoot === false || !is_dir($dir) || is_link($candidate)) {
         return null;
@@ -29,43 +35,7 @@ function setup_directory(): ?string {
     return $dir;
 }
 
-function setup_challenge(): array {
-    $challenge = $_SESSION['setup_challenge'] ?? null;
-    if (!is_array($challenge) || $challenge['expires'] < time()) {
-        $challenge = ['id'=>bin2hex(random_bytes(12)), 'code'=>bin2hex(random_bytes(24)), 'expires'=>time()+1200];
-        $_SESSION['setup_challenge'] = $challenge;
-    }
-    return $challenge;
-}
-
-function setup_proof_name(array $challenge): string {
-    return 'geschichte-setup-' . $challenge['id'] . '.txt';
-}
-
-function setup_authorized(): bool {
-    return isset($_SESSION['setup_verified_until']) && $_SESSION['setup_verified_until'] >= time();
-}
-
-function setup_verify(string $dir, array $challenge): bool {
-    $path = $dir . DIRECTORY_SEPARATOR . setup_proof_name($challenge);
-    if (is_link($path) || !is_file($path) || !is_readable($path) || filesize($path) > 1024) {
-        return false;
-    }
-    $content = @file_get_contents($path, false, null, 0, 1024);
-    if (!is_string($content) || !hash_equals($challenge['code'], trim($content))) {
-        return false;
-    }
-    // Consume this one-time proof. The unique filename also prevents replay.
-    if (!@unlink($path)) {
-        throw new StartupException('SETUP-PERMISSIONS', 'Die Bestätigungsdatei kann nicht entfernt werden. Prüfe die Schreibrechte des privaten Ordners.');
-    }
-    session_regenerate_id(true);
-    unset($_SESSION['setup_challenge']);
-    $_SESSION['setup_verified_until'] = time()+1200;
-    return true;
-}
-
-function setup_save_config(string $dir, array $config, bool $repair): void {
+function setup_save_config(string $dir, array $config): void {
     $target = $dir . DIRECTORY_SEPARATOR . 'gemeinsamegeschichte.php';
     $lockPath = $dir . DIRECTORY_SEPARATOR . '.gemeinsamegeschichte-setup.lock';
     if (is_link($lockPath) || is_link($target)) {
@@ -82,8 +52,15 @@ function setup_save_config(string $dir, array $config, bool $repair): void {
             throw new StartupException('SETUP-STORAGE', 'Die Einrichtung konnte nicht gesperrt werden.');
         }
         clearstatcache(true, $target);
-        if ((!$repair && file_exists($target)) || is_link($target)) {
-            throw new StartupException('SETUP-LOCKED', 'Die Anwendung wurde bereits eingerichtet. Öffne bei Bedarf die Reparatur.');
+        if (file_exists($target) || is_link($target) || setup_external_environment() || database_config() !== []) {
+            throw new StartupException('SETUP-LOCKED', 'Die Anwendung wurde bereits eingerichtet.');
+        }
+        // Hold the deployment lock through connection, migration and publication.
+        $connection = connect_database($config);
+        try {
+            ensure_schema($connection);
+        } finally {
+            $connection->close();
         }
         $temp = @tempnam($dir, '.geschichte-');
         if ($temp === false || dirname($temp) !== $dir || !@chmod($temp, 0600)) {

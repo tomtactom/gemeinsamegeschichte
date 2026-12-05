@@ -4,11 +4,11 @@ Kooperative Geschichtenplattform für PHP 8.6, HTML5 / HTML Living Standard und 
 
 ## Installation im Browser (Plesk)
 1. Webhook deployen, HTTPS aktivieren, PHP mit mysqli/mysqlnd und mbstring auswählen.
-2. `/setup.php` öffnen. Im Plesk-Dateimanager den Ordner `private` neben dem Website-Verzeichnis anlegen (außerhalb aller Webroots) und PHP Schreibzugriff erlauben.
-3. Die angezeigte einmalige Bestätigungsdatei im privaten Ordner anlegen, Code hineinkopieren und im Browser bestätigen. Keine Programmierung erforderlich.
-4. Eine vorhandene Datenbank auswählen oder in Plesk eine neue Datenbank samt Benutzer anlegen. Host, Port, Datenbankname, Benutzer und Passwort im Assistenten eingeben. Optional Pixabay-Schlüssel eintragen. Der Assistent prüft die Verbindung, ergänzt fehlende Tabellen/Spalten und speichert die Zugangsdaten atomar im privaten Ordner. Die Datenbank benötigt bei der Erstinstallation CREATE/ALTER.
-5. Die Website öffnen. Die Einrichtung ist gesperrt; Reparatur erfordert eine neue Bestätigung. Externe Umgebungsvariablen haben Vorrang und werden nicht überschrieben. Der Assistent kann ohne Plesk-Zugriff weder den Datenbankserver noch PHP-Erweiterungen verwalten.
-6. Bei bestehender Datenbank vor der Einrichtung eine Sicherung in Plesk erstellen. Keine echten Zugangsdaten oder Bestätigungsdateien in das Repository oder den Webroot legen.
+2. Direkt `/setup.php` öffnen. Der Assistent versucht, den privaten Ordner neben dem Webroot automatisch anzulegen. Falls PHP dort keine Schreibrechte hat, den Ordner im Plesk-Dateimanager anlegen bzw. Schreibrechte korrigieren.
+3. Vorhandene Datenbank auswählen oder in Plesk eine lokale Datenbank samt Benutzer anlegen. Datenbankname, Benutzer und Passwort im Assistenten eingeben. Lokaler MySQL-Port 3306. Optional Pixabay-Schlüssel eintragen.
+4. Der Assistent prüft die Verbindung, ergänzt fehlende Tabellen/Spalten und speichert die Zugangsdaten atomar außerhalb des Webroots. Die Erstinstallation benötigt CREATE/ALTER.
+5. Die Erstinstallation ist bis zum ersten erfolgreichen Abschluss öffentlich erreichbar: unmittelbar einrichten oder den Zugriff bis zur Einrichtung auf vertrauenswürdige Personen beschränken. Es gibt keine Bestätigungsdatei. Nach erfolgreicher Installation sind erneute Installation und Änderungen über das öffentliche Setup gesperrt. Externe Konfigurationen werden nicht überschrieben.
+6. Bei bestehender Datenbank vorher eine Sicherung erstellen. Keine Zugangsdaten in Git speichern. Externe Datenbankserver und spätere Reparaturen erfolgen über die private Serverkonfiguration.
 
 ## Manuelle Installation (Plesk / Apache)
 - PHP 8.6 mit mysqli (mysqlnd), mbstring und optional cURL; HTTPS aktivieren. Die CI prüft auch PHP 8.4 und 8.5; die verwendeten PHP-Funktionen setzen mindestens PHP 8.2 voraus.
