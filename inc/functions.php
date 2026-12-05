@@ -208,14 +208,20 @@ function analyze_and_set_background(mysqli $db, int $id): void {
         arsort($words); arsort($pairs);
         $queries = array_slice(array_keys($pairs),0,3);
         $queries = array_merge($queries,array_slice(array_keys($words),0,2));
-        $best = null; $bestScore = 0;
+        $best = null; $source = null; $bestScore = 0;
         foreach ($queries as $query) {
-            $url = 'https://pixabay.com/api/?' . http_build_query(['key'=>$key, 'q'=>$query, 'lang'=>'de', 'image_type'=>'photo', 'per_page'=>20, 'safesearch'=>'true','orientation'=>'horizontal']);
-            $ch = curl_init($url);
-            curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER=>true, CURLOPT_CONNECTTIMEOUT=>2, CURLOPT_TIMEOUT=>3, CURLOPT_FOLLOWLOCATION=>false, CURLOPT_PROTOCOLS_STR=>'https']);
-            $response = curl_exec($ch);
-            $status = curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
-            if (!is_string($response) || $status !== 200 || strlen($response) > 2000000) continue;
+            $cacheKey = hash('sha256','pixabay-de-photo-v1:' . $query);
+            $cached = $db->execute_query('SELECT response FROM pixabay_cache WHERE cache_key=? AND expires_at>?',[$cacheKey,time()])->fetch_assoc();
+            if ($cached) { $response = $cached['response']; }
+            else {
+                $url = 'https://pixabay.com/api/?' . http_build_query(['key'=>$key, 'q'=>$query, 'lang'=>'de', 'image_type'=>'photo', 'per_page'=>20, 'safesearch'=>'true','orientation'=>'horizontal']);
+                $response = bounded_https_get($url,2000000,4);
+                if ($response === null) continue;
+                $decoded = json_decode($response,true);
+                if (!is_array($decoded['hits'] ?? null)) continue;
+                $db->execute_query('INSERT INTO pixabay_cache(cache_key,response,expires_at) VALUES (?,?,?) ON DUPLICATE KEY UPDATE response=VALUES(response),expires_at=VALUES(expires_at)',[$cacheKey,$response,time()+86400]);
+                $db->execute_query('DELETE FROM pixabay_cache WHERE expires_at<? LIMIT 100',[time()]);
+            }
             $data = json_decode($response, true);
             foreach (($data['hits'] ?? []) as $hit) {
                 $image = safe_image_url($hit['largeImageURL'] ?? null);
@@ -226,10 +232,17 @@ function analyze_and_set_background(mysqli $db, int $id): void {
                     if (isset($words[$tag])) { $score += min(5,$words[$tag]); $matched++; }
                 }
                 // Do not display unrelated results just because they rank first.
-                if ($matched >= 2 && $score > $bestScore) { $best = $image; $bestScore = $score; }
+                if ($matched >= 2 && $score > $bestScore) { $best = $image; $source = safe_image_url($hit['pageURL'] ?? null); $bestScore = $score; }
             }
         }
-        $db->execute_query("UPDATE stories SET background_image_url = ? WHERE id = ? AND is_private = 0 AND status = 'completed' AND use_pixabay=1", [$best, $id]);
+        if ($best !== null) {
+            $bytes = bounded_https_get($best, 2500000, 8);
+            $info = $bytes === null ? false : @getimagesizefromstring($bytes);
+            $mime = $info['mime'] ?? '';
+            if (in_array($mime,['image/jpeg','image/png','image/webp'],true) && $info[0] <= 4096 && $info[1] <= 4096) {
+                $db->execute_query('INSERT INTO story_images(story_id,mime,image,source_url) VALUES (?,?,?,?) ON DUPLICATE KEY UPDATE mime=VALUES(mime),image=VALUES(image),source_url=VALUES(source_url)',[$id,$mime,$bytes,$source]);
+            }
+        }
     } catch (Throwable $e) {
         error_log('Story image lookup failed: ' . get_class($e));
     }
@@ -353,4 +366,20 @@ function turn_state(array $story): array {
         'size' => $read ? (int)$story['sentences_per_turn'] : null,
         'canSubmit' => $write && !$waiting && $story['status'] === 'ongoing',
     ];
+}
+
+
+// Download only fixed-service URLs selected by server logic; bounded in memory.
+function bounded_https_get(string $url, int $limit, int $seconds): ?string {
+    $buffer = '';
+    $ch = curl_init($url);
+    curl_setopt_array($ch,[CURLOPT_CONNECTTIMEOUT=>2,CURLOPT_TIMEOUT=>$seconds,CURLOPT_FOLLOWLOCATION=>false,CURLOPT_PROTOCOLS_STR=>'https',CURLOPT_WRITEFUNCTION=>static function($ch,string $chunk) use (&$buffer,$limit): int {
+        if (strlen($buffer)+strlen($chunk)>$limit) return 0;
+        $buffer .= $chunk; return strlen($chunk);
+    }]);
+    $ok=curl_exec($ch);
+    return $ok !== false && curl_getinfo($ch,CURLINFO_RESPONSE_CODE)===200 ? $buffer : null;
+}
+function story_image_source(mysqli $db,int $id): ?array {
+    return $db->execute_query('SELECT source_url FROM story_images WHERE story_id=?',[$id])->fetch_assoc() ?: null;
 }

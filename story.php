@@ -14,6 +14,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET' && ($_GET['view'] ?? '') === 'state') {
     echo json_encode(turn_state($story), JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE);
     exit;
 }
+if ($_SERVER['REQUEST_METHOD'] === 'GET' && ($_GET['view'] ?? '') === 'image') {
+    if ($story['is_private'] || !$story['use_pixabay'] || $story['status'] !== 'completed') fail(404,'Bild nicht verfügbar.');
+    $image = $conn->execute_query('SELECT mime,image FROM story_images WHERE story_id=?',[$id])->fetch_assoc();
+    if (!$image || !in_array($image['mime'],['image/jpeg','image/png','image/webp'],true)) fail(404,'Bild nicht verfügbar.');
+    header('Content-Type: '.$image['mime']); echo $image['image']; exit;
+}
 if ($_SERVER['REQUEST_METHOD'] === 'GET' && ($_GET['view'] ?? '') === 'text') {
     if (!can_read($story) || $story['status'] !== 'completed') fail(403,'Geschichte noch nicht verfügbar.');
     header('Content-Type: text/plain; charset=UTF-8');
@@ -133,8 +139,9 @@ page_start($read ? $story['title'] : 'Private Geschichte');
 <p class="story-badge" id="story-status" data-status="<?= escape($story['status']) ?>"><?= escape(status_label($story['status'])) ?></p>
 <?php if ($story['status'] === 'completed'): ?>
 <article class="completed-story">
-<?php if (!$story['is_private'] && $story['use_pixabay'] && ($image = safe_image_url($story['background_image_url'] ?? null)) !== null): ?>
-<img class="story-image" src="<?= escape($image) ?>" alt="" referrerpolicy="no-referrer">
+<?php if (!$story['is_private'] && $story['use_pixabay'] && ($image = story_image_source($conn,$id)) !== null): ?>
+<img class="story-image" src="<?= escape(story_url($id).'&view=image') ?>" alt="" referrerpolicy="no-referrer">
+<?php if (($source = safe_image_url($image['source_url'])) !== null): ?><p class="hint"><a href="<?= escape($source) ?>" rel="noopener noreferrer">Bildquelle: Pixabay</a></p><?php endif; ?>
 <?php endif; ?>
 <p class="eyebrow">Das Finale</p><h2>Die gemeinsame Geschichte</h2><p class="hint">Viele einzelne Ideen. Ein gemeinsamer Text.</p>
 <?php $rows = $conn->execute_query('SELECT sentence FROM sentences WHERE story_id = ? ORDER BY id ASC', [$id]); ?>
@@ -186,7 +193,7 @@ page_start($read ? $story['title'] : 'Private Geschichte');
 <p id="turn-reload" hidden><a href="<?= escape(story_url($id)) ?>">Geschichte öffnen / aktualisieren</a></p>
 </form>
 <?php endif; endif; endif; ?>
-<?php if (!$read || ($story['status'] === 'ongoing' && !$write)): ?>
+<?php if (!$read || (in_array($story['status'],['ongoing','completed'],true) && !$write)): ?>
 <form method="post" action="<?= escape(story_url($id)) ?>" class="panel">
 <?php csrf_field(); ?><input type="hidden" name="action" value="login">
 <h2>Schreib mit</h2><p class="hint">Gib das Passwort ein, das du zur Teilnahme erhalten hast.</p><label for="password">Teilnahme-Passwort</label>

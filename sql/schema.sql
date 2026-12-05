@@ -43,3 +43,16 @@ CREATE TABLE IF NOT EXISTS title_suggestions (
     PRIMARY KEY (story_id, writer),
     FOREIGN KEY (story_id, writer) REFERENCES story_writers(story_id, writer) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS story_images (
+    story_id INT PRIMARY KEY,
+    mime VARCHAR(32) NOT NULL,
+    image MEDIUMBLOB NOT NULL,
+    source_url VARCHAR(2048) NULL,
+    FOREIGN KEY (story_id) REFERENCES stories(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+CREATE TABLE IF NOT EXISTS pixabay_cache (
+    cache_key CHAR(64) CHARACTER SET ascii COLLATE ascii_bin PRIMARY KEY,
+    response MEDIUMTEXT NOT NULL,
+    expires_at BIGINT UNSIGNED NOT NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

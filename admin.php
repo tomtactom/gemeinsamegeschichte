@@ -21,7 +21,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
         $title = trim(input('title'));
         $rawMax = trim(input('max_sentences'));
-        $max = $rawMax === '' ? null : filter_var($rawMax, FILTER_VALIDATE_INT, ['options'=>['min_range'=>2,'max_range'=>2147483647]]);
+        $max = $rawMax === '' ? null : filter_var($rawMax, FILTER_VALIDATE_INT, ['options'=>['min_range'=>1,'max_range'=>2147483647]]);
         $requested = input('status');
         $size = turn_size(input('sentences_per_turn') ?: (string)$story['sentences_per_turn']);
         $finish = isset($_POST['game_rules']) ? input('participant_finish') === '1' : (bool)$story['participant_finish'];
@@ -45,7 +45,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $conn->rollback();
                 throw $e;
             }
-            if ($newlyComplete || ($status === 'completed' && $pixabay && !$story['is_private'] && !$story['background_image_url'])) {
+            if ($newlyComplete || ($status === 'completed' && $pixabay && !$story['is_private'] && story_image_source($conn,$id) === null)) {
                 analyze_and_set_background($conn, $id);
             }
             redirect(story_url($id, true), 'Einstellungen gespeichert.');
@@ -78,7 +78,7 @@ page_start($authorized ? 'Verwaltung: ' . $story['title'] : 'Geschichte verwalte
 <label for="title">Titel</label>
 <input id="title" name="title" maxlength="255" required value="<?= escape($story['title']) ?>">
 <label for="max">Maximale Anzahl von Sätzen</label>
-<input id="max" type="number" name="max_sentences" min="2" max="2147483647" value="<?= escape($story['max_sentences']) ?>">
+<input id="max" type="number" name="max_sentences" min="1" max="2147483647" value="<?= escape($story['max_sentences']) ?>">
 <p class="hint">Leer lassen für unbegrenzt. Die Geschichte endet nach einem vollständigen Zug, auch wenn dieser die Grenze überschreitet.</p>
 <h2>Spielregeln</h2><input type="hidden" name="game_rules" value="1">
 <label for="turn-size">Sätze pro Zug</label><input id="turn-size" name="sentences_per_turn" type="number" min="1" max="20" required value="<?= escape($story['sentences_per_turn']) ?>">
