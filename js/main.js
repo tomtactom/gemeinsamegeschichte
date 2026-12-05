@@ -347,3 +347,44 @@ if(creator){
     creator.addEventListener('submit',()=>{const button=document.getElementById('create-submit');button.disabled=true;button.textContent='Geschichte wird erstellt …';});
     window.addEventListener('pageshow',()=>{const button=document.getElementById('create-submit');button.disabled=false;button.textContent='Geschichte erstellen →';summary();});
 }
+
+
+// Progressive enhancement: accessible numeric stepper and reading controls.
+document.querySelectorAll('.numeric-control').forEach(group=>{
+    const input=group.querySelector('input'),buttons=Array.from(group.querySelectorAll('button[data-step]'));
+    const sync=()=>buttons.forEach(b=>{b.disabled=Number(b.dataset.step)<0?Number(input.value)<=Number(input.min):Number(input.value)>=Number(input.max);});
+    buttons.forEach(b=>{b.hidden=false;b.addEventListener('click',()=>{
+        const delta=Number(b.dataset.step),next=Math.max(Number(input.min),Math.min(Number(input.max),(Number(input.value)||Number(input.min))+delta));
+        input.value=String(next);input.dispatchEvent(new Event('input',{bubbles:true}));sync();
+    });});input.addEventListener('input',sync);sync();
+});
+const readingBook=document.getElementById('reading-book');
+const readingProgress=document.getElementById('reading-progress');
+if(readingBook&&readingProgress){
+    const choices=Array.from(document.querySelectorAll('[data-reading-size]'));
+    const setSize=value=>{
+        readingBook.dataset.readingSize=value;
+        choices.forEach(button=>button.setAttribute('aria-pressed',String(button.dataset.readingSize===value)));
+    };
+    let saved='normal';try{saved=localStorage.getItem('gg-reading-size')==='large'?'large':'normal';}catch{}
+    setSize(saved);
+    choices.forEach(button=>{button.hidden=false;button.addEventListener('click',()=>{
+        setSize(button.dataset.readingSize);try{localStorage.setItem('gg-reading-size',button.dataset.readingSize);}catch{}
+    });});
+    readingProgress.hidden=false;
+    let scheduled=false;
+    const update=()=>{scheduled=false;const rect=readingBook.getBoundingClientRect();const distance=Math.max(1,rect.height-window.innerHeight*.65);readingProgress.value=Math.max(0,Math.min(100,(window.innerHeight*.25-rect.top)/distance*100));};
+    const requestUpdate=()=>{if(!scheduled){scheduled=true;requestAnimationFrame(update);}};
+    window.addEventListener('scroll',requestUpdate,{passive:true});window.addEventListener('resize',requestUpdate,{passive:true});
+    if('ResizeObserver' in window)new ResizeObserver(requestUpdate).observe(readingBook);
+    update();
+}
+const chapterNav=document.querySelector('.chapter-nav');
+if(chapterNav&&'IntersectionObserver' in window){
+    const links=Array.from(chapterNav.querySelectorAll('a'));
+    const observer=new IntersectionObserver(entries=>{
+        const current=entries.filter(e=>e.isIntersecting).sort((a,b)=>a.boundingClientRect.top-b.boundingClientRect.top)[0];
+        if(current)links.forEach(link=>{if(link.hash==='#'+current.target.id)link.setAttribute('aria-current','location');else link.removeAttribute('aria-current');});
+    },{rootMargin:'-10% 0px -65% 0px',threshold:0});
+    document.querySelectorAll('.creation-step').forEach(section=>observer.observe(section));
+}

@@ -28,6 +28,7 @@ set_exception_handler(static function(Throwable $e): void {
 });
 header('Content-Type: text/html; charset=UTF-8');
 header('Cache-Control: no-store');
+header('X-Robots-Tag: noindex, nofollow');
 header('X-Content-Type-Options: nosniff');
 header('X-Frame-Options: DENY');
 header('Referrer-Policy: no-referrer');

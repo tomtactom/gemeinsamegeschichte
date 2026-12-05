@@ -43,6 +43,9 @@ jobs:
           php -v
           find . -name '*.php' -print0 | xargs -0 -n1 php -l
           node --check js/main.js
+          node --check js/pwa.js
+          node --check sw.js
+          node tests/pwa_test.js
           php tests/unit.php
       - name: Migration and HTTP integration
         run: |
@@ -56,7 +59,7 @@ jobs:
         run: |
           site="$(mktemp -d)"
           mkdir -p "$site/httpdocs"
-          cp -a index.php setup.php admin.php story.php create_story.php inc sql css js "$site/httpdocs/"
+          cp -a index.php setup.php admin.php story.php create_story.php robots.php sitemap.php manifest.webmanifest sw.js offline.html assets inc sql css js "$site/httpdocs/"
           env -u STORY_DB_HOST -u STORY_DB_PORT -u STORY_DB_NAME -u STORY_DB_USER -u STORY_DB_PASSWORD -u STORY_CONFIG_FILE php -d "open_basedir=$site/httpdocs" -d "session.save_path=$site/httpdocs/inc" -S 127.0.0.1:8081 -t "$site/httpdocs" > /tmp/story-setup-server.log 2>&1 &
           server=$!
           trap 'kill "$server" 2>/dev/null || true; rm -rf "$site"' EXIT

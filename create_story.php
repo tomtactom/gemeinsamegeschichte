@@ -39,22 +39,23 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         redirect(story_url($id, true), 'Geschichte erstellt. Hier findest du den Link zum Teilen.');
     }
 }
-page_start('Neue Geschichte');
+page_start('Neue Geschichte erstellen',['index'=>true,'path'=>'create_story.php','description'=>'Erstelle eine gemeinsame Geschichte für dein Schreibspiel. Wähle den Multiplayer-Modus, die Anzahl der Sätze je Zug und euren Zugang.']);
 ?>
 <div class="page-intro creation-intro"><a class="back-link" href="index.php">← Zur Bibliothek</a><p class="eyebrow">Ein neuer Anfang</p><h1>Wie beginnt eure Geschichte?</h1><p class="lede">Eine Idee genügt. Gestaltet eure eigene Schreibreise.</p></div>
 <?php error_notice($error); ?>
+<nav class="chapter-nav" aria-label="Abschnitte des Formulars"><a href="#create-idea">01 Idee</a><a href="#create-mode">02 Modus</a><a href="#create-access">03 Zugang</a><a href="#create-visibility">04 Sichtbarkeit</a><a href="#create-rules">05 Regeln</a></nav>
 <div class="creation-layout"><form method="post" action="create_story.php" class="panel create-form" id="create-story-form">
 <?php csrf_field(); ?>
-<section class="creation-step"><div class="step-heading"><span class="creation-number">01</span><div><h2>Die Idee</h2><p class="hint">Jede Geschichte beginnt mit einer Idee.</p></div></div>
+<section class="creation-step" id="create-idea"><div class="step-heading"><span class="creation-number">01</span><div><h2>Die Idee</h2><p class="hint">Jede Geschichte beginnt mit einer Idee.</p></div></div>
 <label for="title">Titel</label>
 <input id="title" name="title" required maxlength="255" placeholder="z. B. Der Schlüssel im Regen" value="<?= escape($title) ?>">
-</section><section class="creation-step"><div class="step-heading"><span class="creation-number">02</span><div><h2>Wie spielt ihr?</h2><p class="hint">Wählt eure gemeinsame Spielumgebung.</p></div></div>
+</section><section class="creation-step" id="create-mode"><div class="step-heading"><span class="creation-number">02</span><div><h2>Wie spielt ihr?</h2><p class="hint">Wählt eure gemeinsame Spielumgebung.</p></div></div>
 <div class="visibility-options play-options">
 <label class="choice"><input type="radio" name="play_mode" value="local" <?= $mode==='local'?'checked':'' ?>><span><strong>An einem Gerät</strong><small>Reicht das Gerät nach jedem Zug weiter. Der nächste Satz erscheint erst nach der Übergabe.</small></span></label>
 <label class="choice"><input type="radio" name="play_mode" value="remote" <?= $mode==='remote'?'checked':'' ?>><span><strong>An mehreren Geräten</strong><small>Jede Person öffnet den Einladungslink auf dem eigenen Gerät.</small></span></label>
 </div>
 <div id="local-count-field"><label for="local-count">Anzahl der Personen am gemeinsamen Gerät</label><input id="local-count" name="local_count" type="number" min="2" max="20" required value="<?= escape($localCount ?? 2) ?>"><p class="hint">Die Reihenfolge bleibt gleich: Person 1, Person 2 usw.</p></div>
-</section><section class="creation-step"><div class="step-heading"><span class="creation-number">03</span><div><h2>Eure Zugänge</h2><p class="hint">Entscheidet, wer schreiben und verwalten kann.</p></div></div>
+</section><section class="creation-step" id="create-access"><div class="step-heading"><span class="creation-number">03</span><div><h2>Eure Zugänge</h2><p class="hint">Entscheidet, wer schreiben und verwalten kann.</p></div></div>
 <label for="participation">Teilnahme-Passwort (optional)</label>
 <p class="hint">Leer lassen für einen Zugang ohne Passwort. Bei privaten Geschichten erhältst du dann einen geheimen Einladungslink.</p>
 <input id="participation" name="participation_password" type="password" autocomplete="new-password">
@@ -63,13 +64,13 @@ page_start('Neue Geschichte');
 <input id="admin" name="admin_password" type="password" required autocomplete="new-password">
 <p class="hint">Auch ein Zeichen ist möglich. Verwende unterschiedliche Passwörter. Für private Geschichten und die Verwaltung bieten längere Passwörter mehr Schutz.</p>
 <p id="password-match" class="error" hidden>Die beiden Passwörter sind identisch.</p>
-</section><section class="creation-step"><div class="step-heading"><span class="creation-number">04</span><div><h2>Sichtbarkeit</h2><p class="hint">Wer kann eure Geschichte entdecken?</p></div></div>
+</section><section class="creation-step" id="create-visibility"><div class="step-heading"><span class="creation-number">04</span><div><h2>Sichtbarkeit</h2><p class="hint">Wer kann eure Geschichte entdecken?</p></div></div>
 <div class="visibility-options">
 <label class="choice"><input type="radio" name="is_private" value="0" <?= !$private ? 'checked' : '' ?>><span><strong>Öffentlich</strong><small>In der Übersicht sichtbar; Schreiben mit oder ohne Teilnahme-Passwort.</small></span></label>
 <label class="choice"><input type="radio" name="is_private" value="1" <?= $private ? 'checked' : '' ?>><span><strong>Privat</strong><small>Nicht in der Übersicht; Zugang mit Passwort oder geheimem Einladungslink.</small></span></label>
 </div>
-</section><section class="creation-step"><div class="step-heading"><span class="creation-number">05</span><div><h2>Spielregeln</h2><p class="hint">Gestaltet die Regeln eurer Runde.</p></div></div>
-<label for="turn-size">Sätze pro Zug</label><input id="turn-size" name="sentences_per_turn" type="number" min="1" max="20" required value="<?= escape($size ?? 2) ?>">
+</section><section class="creation-step" id="create-rules"><div class="step-heading"><span class="creation-number">05</span><div><h2>Spielregeln</h2><p class="hint">Gestaltet die Regeln eurer Runde.</p></div></div>
+<label for="turn-size">Sätze pro Zug</label><div class="numeric-control"><button type="button" data-step="-1" aria-label="Einen Satz weniger" hidden>−</button><input id="turn-size" name="sentences_per_turn" type="number" inputmode="numeric" min="1" max="20" required value="<?= escape($size ?? 2) ?>"><button type="button" data-step="1" aria-label="Einen Satz mehr" hidden>+</button></div>
 <label class="check"><input type="checkbox" name="participant_finish" value="1" <?= $finish ? 'checked' : '' ?>> Teilnehmende dürfen mit ihrem Zug die Geschichte abschließen.</label>
 <label class="check"><input type="checkbox" name="use_pixabay" value="1" <?= $pixabay ? 'checked' : '' ?>> Passendes Pixabay-Bild im Finale suchen (nur öffentlich, falls eingerichtet).</label>
 </section><div class="creation-submit"><p class="hint">Danach erhältst du den Einladungslink und Zugang zur Verwaltung.</p><button type="submit" id="create-submit">Geschichte erstellen <span aria-hidden="true">→</span></button></div>

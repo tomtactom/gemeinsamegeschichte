@@ -12,4 +12,6 @@ return [
     'STORY_ELEVENLABS_KEY' => '',
     'STORY_ELEVENLABS_VOICE' => 'JBFqnCBsd6RMkjVDRZzb',
     'STORY_ELEVENLABS_MODEL' => 'eleven_multilingual_v2',
+    // Optional absolute HTTPS base URL (including subdirectory, if applicable).
+    'STORY_PUBLIC_URL' => '',
 ];

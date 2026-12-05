@@ -219,7 +219,13 @@ $size = (int)$story['sentences_per_turn'];
 $state = turn_state($story);
 $read = $state['read'];
 $write = can_write($story);
-page_start($read ? $story['title'] : 'Private Geschichte');
+$seo=[];
+if(!$story['is_private'] && story_revealed($story) && !isset($_GET['key']) && !isset($_GET['view'])){
+    $excerpt=trim(preg_replace('/\s+/u',' ',story_full_text($conn,$id))??'');
+    $seo=['index'=>true,'path'=>story_url($id),'type'=>'article','description'=>$excerpt!==''?mb_strimwidth($excerpt,0,155,'…','UTF-8'):'Eine gemeinsam geschriebene Geschichte. Entdecke die individuellen Titel und das Finale.'];
+    if($story['use_pixabay']&&story_image_source($conn,$id))$seo['image']=story_url($id).'&view=image';
+}
+page_start($read ? $story['title'] : 'Private Geschichte',$seo);
 ?>
 <div class="page-intro story-intro"><p class="eyebrow">Gemeinsames Schreiben</p><h1 id="story-title"><?= escape($read ? $story['title'] : 'Private Geschichte') ?></h1></div>
 <?php error_notice($error); ?>
@@ -231,7 +237,7 @@ page_start($read ? $story['title'] : 'Private Geschichte');
 <section class="panel title-round" id="title-round" data-state-url="<?= escape(story_url($id).'&view=state') ?>">
 <p class="eyebrow">Vor der Auflösung</p><h2>Welche Geschichte ist in deinem Kopf entstanden?</h2>
 <p>Gib deiner Vorstellung einen eigenen Titel. Die Geschichte und alle anderen Titel bleiben bis zum Ende dieser Runde verborgen.</p>
-<p class="round-count"><?= $submitted ?> von <?= $total ?> Titeln abgegeben</p>
+<div class="round-count"><p><?= $submitted ?> von <?= $total ?> Titeln abgegeben</p><progress aria-label="Fortschritt der Titelrunde" max="<?= max(1,$total) ?>" value="<?= $submitted ?>"><?= $submitted ?> / <?= $total ?></progress></div>
 <?php if ($write && local_mode($story) && $story['local_device']===null): ?>
 <form method="post" action="<?= escape(story_url($id)) ?>"><?php csrf_field(); ?><button name="action" value="ready">Gemeinsames Gerät verbinden</button></form>
 <?php elseif ($write && local_device_matches($story) && ($seat=pending_local_title($conn,$story))!==null): ?>
@@ -247,10 +253,11 @@ page_start($read ? $story['title'] : 'Private Geschichte');
 </section>
 <?php elseif (story_revealed($story)): ?>
 <?php $full=story_full_text($conn,$id); [$theme,$themeLabel]=story_theme($full); ?>
+<div class="reading-tools"><div class="reading-size" aria-label="Schriftgröße"><button type="button" data-reading-size="normal" aria-pressed="true" hidden>A</button><button type="button" data-reading-size="large" aria-pressed="false" hidden>A+</button></div><progress id="reading-progress" aria-label="Lesefortschritt" max="100" value="0" hidden></progress></div>
 <article class="completed-story reading-book theme-<?= escape($theme) ?>" id="reading-book">
 <?php $image=(!$story['is_private'] && $story['use_pixabay'])?story_image_source($conn,$id):null; $canNarrate=narration_allowed($conn,$story); $audioParts=count(story_text_parts($conn,$id)); ?>
 <div class="reading-cover">
-<img class="story-image" id="reading-cover-image" src="<?= escape(story_url($id).'&view=image') ?>" alt="" referrerpolicy="no-referrer" data-fallback="<?= escape(story_url($id).'&view=image&fallback=1') ?>">
+<img class="story-image" fetchpriority="high" decoding="async" width="1200" height="560" id="reading-cover-image" src="<?= escape(story_url($id).'&view=image') ?>" alt="" referrerpolicy="no-referrer" data-fallback="<?= escape(story_url($id).'&view=image&fallback=1') ?>">
 <div class="cover-title"><span>Eine gemeinsame Geschichte</span><h2><?= escape($story['title']) ?></h2></div>
 </div>
 <div class="cover-credit hint" id="cover-credit"><?php if ($image && ($source=safe_image_url($image['source_url']))!==null): ?><a href="<?= escape($source) ?>" rel="noopener noreferrer">Bildquelle: Pixabay</a><?php else: ?><?= $image?'Pixabay-Illustration':'Lokale Themenillustration' ?><?php endif; ?></div>

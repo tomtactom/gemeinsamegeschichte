@@ -102,3 +102,5 @@ check($audio===null&&$attempts===1,'No repeated requests for invalid keys');
 $attempts=[];
 [$audio,$err]=eleven_generate('Hallo.','voice','eleven_multilingual_v2',function($v,$m,$f,$t)use(&$attempts){$attempts[]=$v;return $v==='available'?[200,'audio/mpeg','MP3']:[400,'application/json','{"detail":{"code":"voice_not_found"}}'];},fn()=>['available'],['available','eleven_flash_v2_5','mp3_22050_32']);
 check($audio==='MP3'&&$attempts===['available'],'Use successful remembered combination first');
+
+check(eleven_error_kind(403,'voice_not_found')==='voice','Voice error recognized independently of HTTP');

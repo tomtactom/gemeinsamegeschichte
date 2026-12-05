@@ -241,3 +241,27 @@ assert 'class="hero landing-hero"' in landing and "library-cover" in landing and
 creation,_=request(browser(),"create_story.php")
 assert 'id="create-story-form"' in creation and 'id="preview-title"' in creation
 print("New library and creation layout present")
+
+# SEO visibility: only public completed stories, no invitation keys or private data.
+import xml.etree.ElementTree as ET
+landing,_=request(browser(),"index.php")
+assert 'name="robots" content="index, follow"' in landing and 'rel="canonical"' in landing
+assert 'rel="manifest" href="manifest.webmanifest"' in landing
+public_read,_=request(browser(),public_story_path)
+assert 'name="robots" content="index, follow"' in public_read and 'property="og:description"' in public_read
+private_read,_=request(shared,private_path)
+assert 'name="robots" content="noindex, nofollow"' in private_read and 'property="og:description"' not in private_read
+pending_read,_=request(browser(),path)
+assert 'name="robots" content="noindex, nofollow"' in pending_read
+xml,_=request(browser(),"sitemap.php")
+root=ET.fromstring(xml)
+locations=[node.text for node in root.findall(".//{http://www.sitemaps.org/schemas/sitemap/0.9}loc")]
+assert any(url.endswith(public_story_path) for url in locations)
+assert not any(url.endswith(private_path) or url.endswith(path) or "key=" in url for url in locations)
+robots,_=request(browser(),"robots.php")
+assert "Sitemap:" in robots
+manifest,_=request(browser(),"manifest.webmanifest")
+assert json.loads(manifest)["display"]=="standalone"
+offline,_=request(browser(),"offline.html")
+assert "Verbindung unterbrochen" in offline
+print("SEO visibility, sitemap, robots and installable app assets passed")

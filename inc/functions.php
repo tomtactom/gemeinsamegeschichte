@@ -263,7 +263,13 @@ function analyze_and_set_background(mysqli $db, int $id, bool $force = false): v
     }
 }
 
-function page_start(string $title): void {
+function page_start(string $title,array $seo=[]): void {
+    $indexable=!empty($seo['index']) && ($_SERVER['REQUEST_METHOD']??'GET')==='GET';
+    if($indexable) header_remove('X-Robots-Tag');
+    $description=$indexable?($seo['description']??'Gemeinsam Geschichten schreiben, Satz für Satz.'): 'Gemeinsame Geschichte – kreatives Schreiben.';
+    $canonical=$indexable?public_url($seo['path']??'index.php'):null;
+    $socialImage=$indexable?public_url($seo['image']??'assets/icon-512.png'):null;
+    $documentTitle=$title.' · Gemeinsame Geschichte';
     $flash = $_SESSION['flash'] ?? '';
     unset($_SESSION['flash']);
     ?>
@@ -271,20 +277,42 @@ function page_start(string $title): void {
 <html lang="de">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title><?= escape($title) ?> · Geschichtenplattform</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title><?= escape($documentTitle) ?></title>
+<meta name="description" content="<?= escape($description) ?>">
+<meta name="robots" content="<?= $indexable?'index, follow':'noindex, nofollow' ?>">
+<meta name="theme-color" content="#245d49">
+<meta name="theme-color" content="#14271f" media="(prefers-color-scheme: dark)">
+<meta name="application-name" content="Gemeinsame Geschichte">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="assets/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="assets/icon-180.png">
+<?php if($indexable): ?>
+<?php if($canonical!==null): ?><link rel="canonical" href="<?= escape($canonical) ?>"><meta property="og:url" content="<?= escape($canonical) ?>"><?php endif; ?>
+<meta property="og:type" content="<?= escape($seo['type']??'website') ?>">
+<meta property="og:locale" content="de_DE">
+<meta property="og:site_name" content="Gemeinsame Geschichte">
+<meta property="og:title" content="<?= escape($documentTitle) ?>">
+<meta property="og:description" content="<?= escape($description) ?>">
+<?php if($socialImage!==null): ?><meta property="og:image" content="<?= escape($socialImage) ?>"><?php endif; ?>
+<meta name="twitter:card" content="summary_large_image">
+<?php endif; ?>
 <link rel="stylesheet" href="css/styles.css?v=<?= (int)filemtime(__DIR__.'/../css/styles.css') ?>">
 <script src="js/main.js?v=<?= (int)filemtime(__DIR__.'/../js/main.js') ?>" defer></script>
+<script src="js/pwa.js?v=<?= (int)filemtime(__DIR__.'/../js/pwa.js') ?>" defer></script>
 </head>
 <body>
 <a class="skip-link" href="#main">Zum Inhalt</a>
 <header class="site-header"><nav aria-label="Hauptnavigation"><a class="brand" href="index.php"><span class="brand-mark" aria-hidden="true">G.</span><span>Gemeinsame<br>Geschichte</span></a><div class="nav-actions"><a class="nav-link" href="index.php#stories">Entdecken</a><a class="button" href="create_story.php">＋ Neue Geschichte</a></div></nav></header>
+<div id="network-banner" class="network-banner" role="status" hidden>Keine Verbindung. Deine aktuelle Seite bleibt geöffnet. Verbinde dich erneut, bevor du Beiträge absendest.</div>
 <main id="main" tabindex="-1">
 <?php if ($flash !== ''): ?><p class="notice" role="status"><?= escape($flash) ?></p><?php endif;
 }
 
 function page_end(): void {
-    echo '</main><footer><span>Gemeinsame Geschichte · Ein Satz führt zum nächsten.</span><span><a href="index.php">Übersicht</a> · <a href="setup.php">Setup</a></span></footer></body></html>';
+    echo '</main><footer class="app-footer"><span>Gemeinsame Geschichte · Ein Satz führt zum nächsten.</span><div class="footer-actions"><a href="index.php">Übersicht</a><a href="setup.php">Setup</a><details id="app-install" class="install-details"><summary>App installieren</summary><div class="install-content"><p>Öffne Gemeinsame Geschichte als eigene App auf deinem Gerät.</p><button id="pwa-install" type="button" hidden>Jetzt installieren</button><p class="hint" id="install-guide">Im Browsermenü „App installieren“ oder „Zum Startbildschirm hinzufügen“ wählen. Auf iPhone und iPad: in Safari über Teilen → Zum Home-Bildschirm.</p><p id="install-status" role="status" class="hint"></p></div></details></div></footer></body></html>';
 }
 
 function error_notice(string $error): void {
@@ -704,4 +732,28 @@ function eleven_audio(string $text): array {
 }
 function audio_cache_key(string $voice,string $text,string $model='eleven_multilingual_v2',string $key=''): string {
     return hash('sha256','eleven-profile-audio-v3:'.eleven_profile_key($key,$voice,$model)."\n".$text);
+}
+
+
+// Optional fixed public base is recommended for reverse proxies and custom domains.
+// Never reflect the invitation key, arbitrary query strings or forwarded headers.
+function public_url(string $path=''): ?string {
+    $configured=getenv('STORY_PUBLIC_URL');
+    if($configured===false||trim($configured)===''){
+        try{$configured=(string)(database_config()['STORY_PUBLIC_URL']??'');}catch(Throwable $e){$configured='';}
+    }
+    $base=trim($configured);
+    if($base!==''){
+        $parts=parse_url($base);
+        if(!is_array($parts)||($parts['scheme']??'')!=='https'||empty($parts['host'])||isset($parts['user'])||isset($parts['pass'])||isset($parts['query'])||isset($parts['fragment'])||filter_var($base,FILTER_VALIDATE_URL)===false)return null;
+    }else{
+        $host=(string)($_SERVER['SERVER_NAME']??'');
+        if(!preg_match('/^(?:[a-zA-Z0-9](?:[a-zA-Z0-9.-]*[a-zA-Z0-9])?|\[[0-9a-fA-F:]+\])$/D',$host))return null;
+        $dev=PHP_SAPI==='cli-server'&&getenv('STORY_ALLOW_HTTP_DEV')==='1'&&in_array($host,['127.0.0.1','localhost','[::1]'],true);
+        $port=(int)($_SERVER['SERVER_PORT']??443);
+        $dir=str_replace('\\','/',dirname((string)($_SERVER['SCRIPT_NAME']??'/index.php')));
+        if(!preg_match('~^/[a-zA-Z0-9_./%-]*$~D',$dir))return null;
+        $base=($dev?'http':'https').'://'.$host.(($dev&&$port!==80)||(!$dev&&$port!==443&&$port>0&&$port!==80)?':'.$port:'').rtrim($dir,'/');
+    }
+    return rtrim($base,'/').'/'.ltrim($path,'/');
 }

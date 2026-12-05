@@ -1,0 +1,47 @@
+'use strict';
+// Deliberately cache static application resources only. Never cache PHP,
+// story responses, authentication, invitation links, drafts, or audio.
+const ROOT = new URL('./', self.location.href);
+const PREFIX = 'gemeinsamegeschichte-static:'+ROOT.pathname+':';
+const CACHE = PREFIX+'v2026-12-05-1';
+const ASSETS = ['offline.html','css/styles.css','js/main.js','js/pwa.js','manifest.webmanifest','assets/icon.svg','assets/icon-192.png','assets/icon-512.png','assets/icon-180.png'];
+const PATHS = new Map(ASSETS.map(path=>[new URL(path,ROOT).pathname,new URL(path,ROOT).href]));
+self.addEventListener('install', event=>{
+    event.waitUntil((async()=>{
+        const cache=await caches.open(CACHE);
+        await cache.addAll(ASSETS.map(path=>new Request(new URL(path,ROOT).href,{cache:'reload',credentials:'omit',redirect:'error'})));
+    })());
+});
+self.addEventListener('activate',event=>{
+    event.waitUntil((async()=>{
+        for(const name of await caches.keys())if(name.startsWith(PREFIX)&&name!==CACHE)await caches.delete(name);
+        await self.clients.claim();
+    })());
+});
+self.addEventListener('fetch',event=>{
+    const req=event.request,url=new URL(req.url);
+    if(req.method!=='GET'||url.origin!==ROOT.origin||!url.pathname.startsWith(ROOT.pathname))return;
+    if(req.mode==='navigate'){
+        // Navigations are always live, even when previously visited.
+        event.respondWith(fetch(req).catch(async()=>{
+            const offline=await caches.match(new URL('offline.html',ROOT).href,{cacheName:CACHE});
+            return offline||new Response('Keine Verbindung. Bitte erneut versuchen.',{status:503,headers:{'Content-Type':'text/plain; charset=utf-8','Cache-Control':'no-store'}});
+        }));
+        return;
+    }
+    const asset=PATHS.get(url.pathname);
+    if(!asset||!(url.search===''||/^\?v=\d+$/.test(url.search)))return;
+    event.respondWith((async()=>{
+        // Network first prevents old JS/PHP contracts from lingering after a deployment.
+        try{
+            const response=await fetch(req);
+            if(response.ok&&!response.redirected&&response.type==='basic'){
+                const cache=await caches.open(CACHE);
+                try{await cache.put(asset,response.clone());}catch{}
+            }
+            return response;
+        }catch{
+            return await caches.match(asset,{cacheName:CACHE})||Response.error();
+        }
+    })());
+});

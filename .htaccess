@@ -11,3 +11,19 @@ RewriteRule "(^|/)\\.(?!well-known(?:/|$))" - [F,NC]
 <FilesMatch "(?i)\\.local\\.php$">
     Require all denied
 </FilesMatch>
+
+# Standard discovery endpoints, including installs in a subdirectory.
+RewriteRule ^sitemap\.xml$ sitemap.php [L]
+RewriteRule ^robots\.txt$ robots.php [L]
+<IfModule mod_mime.c>
+    AddType application/manifest+json .webmanifest
+    AddType image/svg+xml .svg
+</IfModule>
+<IfModule mod_headers.c>
+    <FilesMatch "^(sw\.js|manifest\.webmanifest)$">
+        Header set Cache-Control "no-cache"
+    </FilesMatch>
+    <Files "offline.html">
+        Header set X-Robots-Tag "noindex, nofollow"
+    </Files>
+</IfModule>
