@@ -231,6 +231,7 @@ view,_=request(reader,public_story_path)
 request(reader,public_story_path,{"csrf":token(view),"action":"speech","part":"0"},expected=503)
 private_path=link.split('&key=')[0]
 view,_=request(shared,private_path)
-request(shared,private_path,{"csrf":token(view),"action":"speech","part":"0","consent":"1"},expected=403)
+private_csrf=re.search(r'id="speech-csrf" value="([a-f0-9]{64})"',view).group(1)
+request(shared,private_path,{"csrf":private_csrf,"action":"speech","part":"0","consent":"1"},expected=403)
 request(outsider,private_path+"&view=image&fallback=1",expected=404)
 print("Audio configuration and private authorization checks passed")
