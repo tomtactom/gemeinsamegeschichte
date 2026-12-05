@@ -1,98 +1,234 @@
 <?php
-// inc/functions.php
+declare(strict_types=1);
 
-/**
- * Escaped output to prevent XSS
- */
-function escape($html) {
-    return htmlspecialchars($html, ENT_QUOTES | ENT_SUBSTITUTE, "UTF-8");
+function escape(string|int|null $value): string {
+    return htmlspecialchars((string)$value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
 }
 
-/**
- * Generiert ein sicheres Token
- */
-function generateToken($length = 32) {
-    return bin2hex(random_bytes($length));
+function fail(int $status, string $message): never {
+    http_response_code($status);
+    header('Content-Type: text/plain; charset=UTF-8');
+    exit($message);
 }
 
-/**
- * Analysiert die Geschichte und setzt ein Hintergrundbild
- * (Diese Funktion wird in admin.php und story.php aufgerufen)
- */
-function analyze_and_set_background($conn, $story_id) {
-    // Abfrage aller Sätze der Geschichte
-    $sql_sentences = "SELECT sentence FROM sentences WHERE story_id = ? ORDER BY created_at ASC";
-    $sentences = [];
-    if ($stmt = $conn->prepare($sql_sentences)) {
-        $stmt->bind_param("i", $story_id);
-        $stmt->execute();
-        $result = $stmt->get_result();
+function redirect(string $url, string $message = ''): never {
+    if ($message !== '') {
+        $_SESSION['flash'] = $message;
+    }
+    header('Location: ' . $url, true, 303);
+    exit;
+}
+
+function input(string $name): string {
+    $value = $_POST[$name] ?? '';
+    if (!is_string($value) || !mb_check_encoding($value, 'UTF-8') || str_contains($value, "\0")) {
+        fail(400, 'Ungültige Eingabe.');
+    }
+    return $value;
+}
+
+function csrf_check(): void {
+    if (!hash_equals($_SESSION['csrf'], input('csrf'))) {
+        fail(403, 'Ungültige Formularanfrage. Bitte lade die Seite erneut.');
+    }
+}
+
+function csrf_field(): void {
+    echo '<input type="hidden" name="csrf" value="' . escape($_SESSION['csrf']) . '">';
+}
+
+function story_id(): int {
+    $id = filter_input(INPUT_GET, 'story_id', FILTER_VALIDATE_INT, ['options' => ['min_range' => 1, 'max_range' => 2147483647]]);
+    if ($id === false || $id === null) {
+        fail(400, 'Ungültige Geschichten-ID.');
+    }
+    return $id;
+}
+
+function story_url(int $id, bool $admin = false): string {
+    return ($admin ? 'admin.php' : 'story.php') . '?story_id=' . $id;
+}
+
+function find_story(mysqli $db, int $id, bool $lock = false): array {
+    $row = $db->execute_query('SELECT * FROM stories WHERE id = ?' . ($lock ? ' FOR UPDATE' : ''), [$id])->fetch_assoc();
+    if (!$row) {
+        if ($lock) {
+            $db->rollback();
+        }
+        fail(404, 'Geschichte nicht gefunden.');
+    }
+    return $row;
+}
+
+function grant(array $story, string $role): void {
+    session_regenerate_id(true);
+    $_SESSION['grants'][$role][(int)$story['id']] = [
+        'proof' => hash('sha256', $story[$role . '_password_hash']),
+        'expires' => time() + ($role === 'admin' ? 7200 : 604800),
+    ];
+}
+
+function authorized(array $story, string $role): bool {
+    $entry = $_SESSION['grants'][$role][(int)$story['id']] ?? null;
+    return is_array($entry) && $entry['expires'] >= time()
+        && hash_equals($entry['proof'], hash('sha256', $story[$role . '_password_hash']));
+}
+
+function can_read(array $story): bool {
+    return !(bool)$story['is_private'] || authorized($story, 'participation') || authorized($story, 'admin');
+}
+
+function can_write(array $story): bool {
+    return authorized($story, 'participation') || authorized($story, 'admin');
+}
+
+// Fixed-window counters are shared across sessions, not stored in client cookies.
+// REMOTE_ADDR is intentionally used rather than untrusted X-Forwarded-For.
+function rate_limit(mysqli $db, string $scope, int $limit, int $seconds = 900): void {
+    $bucket = hash('sha256', $scope . '|' . ($_SERVER['REMOTE_ADDR'] ?? 'unknown'));
+    $window = intdiv(time(), $seconds) * $seconds;
+    $db->begin_transaction();
+    try {
+        $db->execute_query('INSERT INTO rate_limits (bucket, window_start, attempts) VALUES (?, ?, 1)
+            ON DUPLICATE KEY UPDATE attempts = LEAST(attempts + 1, 1000000)', [$bucket, $window]);
+        $row = $db->execute_query('SELECT attempts FROM rate_limits WHERE bucket = ? AND window_start = ?', [$bucket, $window])->fetch_assoc();
+        $db->commit();
+    } catch (Throwable $e) {
+        $db->rollback();
+        throw $e;
+    }
+    if (random_int(1, 100) === 1) {
+        $db->execute_query('DELETE FROM rate_limits WHERE window_start < ? LIMIT 1000', [time() - 86400]);
+    }
+    if ((int)$row['attempts'] > $limit) {
+        header('Retry-After: ' . max(1, $window + $seconds - time()));
+        fail(429, 'Zu viele Anfragen. Bitte versuche es später erneut.');
+    }
+}
+
+function login(mysqli $db, array $story, string $role, string $password): bool {
+    rate_limit($db, 'login:' . $role, 30);
+    rate_limit($db, 'login:' . $role . ':' . $story['id'], 8);
+    $password = trim($password); // Retain compatibility with legacy password hashes.
+    if ($password === '' || strlen($password) > 1024 || !password_verify($password, $story[$role . '_password_hash'])) {
+        return false;
+    }
+    grant($story, $role);
+    return true;
+}
+
+function valid_title(string $title): bool {
+    return $title !== '' && mb_strlen($title, 'UTF-8') <= 255;
+}
+
+function valid_new_password(string $password): bool {
+    // Limit bytes for compatibility with bcrypt's 72-byte input limit.
+    return mb_strlen($password, 'UTF-8') >= 12 && strlen($password) <= 72;
+}
+
+function normalize_sentence(string $text): ?string {
+    $text = trim($text);
+    if ($text === '' || mb_strlen($text, 'UTF-8') > 300) {
+        return null;
+    }
+    if (!preg_match('/[.!?…]["»”’)]*$/u', $text)) {
+        $text .= '.';
+    }
+    return mb_strlen($text, 'UTF-8') <= 300 ? $text : null;
+}
+
+function contribution_count(mysqli $db, int $id): int {
+    return (int)$db->execute_query('SELECT COUNT(*) AS n FROM sentences WHERE story_id = ?', [$id])->fetch_assoc()['n'];
+}
+
+function status_label(string $status): string {
+    return match ($status) {
+        'ongoing' => 'Laufend', 'completed' => 'Abgeschlossen', 'locked' => 'Gesperrt', default => 'Unbekannt',
+    };
+}
+
+// Never send private story text or load images from arbitrary external hosts.
+// External image lookup is opt-in via environment configuration.
+function safe_image_url(mixed $url): ?string {
+    if (!is_string($url) || strlen($url) > 2048 || filter_var($url, FILTER_VALIDATE_URL) === false) {
+        return null;
+    }
+    $parts = parse_url($url);
+    if (($parts['scheme'] ?? '') !== 'https' || !in_array(strtolower($parts['host'] ?? ''), ['cdn.pixabay.com', 'pixabay.com'], true)
+        || isset($parts['user'], $parts['pass']) || isset($parts['user']) || isset($parts['port'])) {
+        return null;
+    }
+    return $url;
+}
+
+function analyze_and_set_background(mysqli $db, int $id): void {
+    $key = getenv('STORY_PIXABAY_KEY');
+    if (!$key || !function_exists('curl_init')) {
+        return;
+    }
+    try {
+        $story = find_story($db, $id);
+        if ($story['is_private'] || $story['status'] !== 'completed') {
+            return;
+        }
+        $result = $db->execute_query('SELECT sentence FROM sentences WHERE story_id = ? ORDER BY id DESC LIMIT 100', [$id]);
+        $words = [];
         while ($row = $result->fetch_assoc()) {
-            $sentences[] = $row['sentence'];
+            preg_match_all('/\p{L}{5,40}/u', mb_strtolower($row['sentence'], 'UTF-8'), $matches);
+            foreach ($matches[0] as $word) {
+                if (!in_array($word, ['einen','einem','einer','diese','dieser','hatte','waren','wurde','konnte','haben','werden','nicht','seine','ihren','ihrem','durch','immer','etwas'], true)) {
+                    $words[$word] = ($words[$word] ?? 0) + 1;
+                }
+            }
         }
-        $stmt->close();
-    }
-
-    // Kombiniere alle Sätze zu einem Text
-    $full_text = implode(' ', $sentences);
-
-    // Extrahiere Wörter und zähle ihre Häufigkeit
-    $words = str_word_count(strtolower($full_text), 1);
-    $word_counts = array_count_values($words);
-
-    // Entferne häufige Stoppwörter (optional)
-    $stop_words = ['und', 'der', 'die', 'das', 'ist', 'ein', 'eine', 'als', 'in', 'zu', 'den', 'mit', 'auf', 'für', 'von', 'aus', 'an', 'auch', 'sich', 'dass', 'er', 'sie', 'es', 'wir', 'ihr', 'ich', 'du', 'mein', 'dein', 'sein', 'haben', 'werden', 'nach'];
-    foreach ($stop_words as $stop_word) {
-        unset($word_counts[$stop_word]);
-    }
-
-    // Sortiere die Wörter nach Häufigkeit absteigend
-    arsort($word_counts);
-
-    // Nimm die Top 3 häufigsten Wörter
-    $top_words = array_slice(array_keys($word_counts), 0, 3);
-
-    // Funktion zur Suche nach einem Bild basierend auf einem Wort
-    function search_pixabay_image($word, $api_key) {
-        $query = urlencode($word);
-        $url = "https://pixabay.com/api/?key={$api_key}&q={$query}&image_type=photo&per_page=3&safesearch=true";
-
-        $response = @file_get_contents($url);
-        if ($response === FALSE) {
-            return NULL;
+        arsort($words);
+        foreach (array_slice(array_keys($words), 0, 3) as $word) {
+            $url = 'https://pixabay.com/api/?' . http_build_query(['key'=>$key, 'q'=>$word, 'image_type'=>'photo', 'per_page'=>3, 'safesearch'=>'true']);
+            $ch = curl_init($url);
+            curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER=>true, CURLOPT_CONNECTTIMEOUT=>2, CURLOPT_TIMEOUT=>3, CURLOPT_FOLLOWLOCATION=>false, CURLOPT_PROTOCOLS_STR=>'https']);
+            $response = curl_exec($ch);
+            $status = curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
+            unset($ch);
+            if (!is_string($response) || $status !== 200 || strlen($response) > 1000000) {
+                continue;
+            }
+            $data = json_decode($response, true);
+            $image = safe_image_url($data['hits'][0]['largeImageURL'] ?? null);
+            if ($image !== null) {
+                $db->execute_query("UPDATE stories SET background_image_url = ? WHERE id = ? AND is_private = 0 AND status = 'completed'", [$image, $id]);
+                return;
+            }
         }
-
-        $data = json_decode($response, true);
-        if (isset($data['hits'][0]['largeImageURL'])) {
-            return $data['hits'][0]['largeImageURL'];
-        }
-
-        return NULL;
-    }
-
-    // Suche nach Bildern für die Top-Wörter
-    $image_url = NULL;
-    foreach ($top_words as $word) {
-        $url = search_pixabay_image($word, $pixabay_api_key);
-        if ($url) {
-            $image_url = $url;
-            break;
-        }
-    }
-
-    // Wenn kein Bild gefunden wurde, setze ein Standardbild oder lasse das Feld leer
-    if (!$image_url) {
-        $image_url = NULL; // Optional: Setze auf eine Standardbild-URL
-    }
-
-    // Aktualisiere die `background_image_url` in der Datenbank
-    if ($image_url) {
-        $sql_update_image = "UPDATE stories SET background_image_url = ? WHERE id = ?";
-        if ($stmt_image = $conn->prepare($sql_update_image)) {
-            $stmt_image->bind_param("si", $image_url, $story_id);
-            $stmt_image->execute();
-            $stmt_image->close();
-        }
+    } catch (Throwable $e) {
+        error_log('Story image lookup failed: ' . get_class($e));
     }
 }
-?>
+
+function page_start(string $title): void {
+    $flash = $_SESSION['flash'] ?? '';
+    unset($_SESSION['flash']);
+    ?>
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title><?= escape($title) ?> · Geschichtenplattform</title>
+<link rel="stylesheet" href="css/styles.css">
+<script src="js/main.js" defer></script>
+</head>
+<body>
+<header class="site-header"><nav aria-label="Hauptnavigation"><a href="index.php">Gemeinsame Geschichte</a><a href="create_story.php">Neue Geschichte</a></nav></header>
+<main id="main">
+<?php if ($flash !== ''): ?><p class="notice" role="status"><?= escape($flash) ?></p><?php endif;
+}
+
+function page_end(): void {
+    echo '</main><footer><a href="index.php">Zur Übersicht</a></footer></body></html>';
+}
+
+function error_notice(string $error): void {
+    if ($error !== '') {
+        echo '<p class="error" role="alert">' . escape($error) . '</p>';
+    }
+}

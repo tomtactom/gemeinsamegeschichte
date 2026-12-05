@@ -1,0 +1,53 @@
+name: PHP checks
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        php: ['8.4', '8.5', '8.6']
+    services:
+      mariadb:
+        image: mariadb:11.4
+        env:
+          MARIADB_ROOT_PASSWORD: test-root-password
+          MARIADB_DATABASE: stories_test
+          MARIADB_USER: stories_test
+          MARIADB_PASSWORD: test-only-password
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="healthcheck.sh --connect --innodb_initialized"
+          --health-interval=10s --health-timeout=5s --health-retries=10
+    env:
+      STORY_DB_HOST: 127.0.0.1
+      STORY_DB_PORT: 3306
+      STORY_DB_NAME: stories_test
+      STORY_DB_USER: stories_test
+      STORY_DB_PASSWORD: test-only-password
+      STORY_ALLOW_HTTP_DEV: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: ${{ matrix.php }}
+          extensions: mysqli, mbstring, curl
+          coverage: none
+      - name: Syntax and unit tests
+        run: |
+          php -v
+          find . -name '*.php' -print0 | xargs -0 -n1 php -l
+          node --check js/main.js
+          php tests/unit.php
+      - name: Migration and HTTP integration
+        run: |
+          php sql/migrate.php
+          php sql/migrate.php
+          PHP_CLI_SERVER_WORKERS=4 php -S 127.0.0.1:8080 > /tmp/story-test-server.log 2>&1 &
+          trap 'kill $! 2>/dev/null || true' EXIT
+          python3 tests/integration.py

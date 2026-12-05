@@ -1,164 +1,31 @@
-/* css/styles.css */
-
-/* Grundlegende Farbdefinitionen */
-:root {
-    --primary-color: #4A90E2; /* Primärfarbe: Blau */
-    --secondary-color: #50E3C2; /* Sekundärfarbe: Türkis */
-    --text-color: #333333; /* Dunkelgrau für Texte */
-    --background-color: #f9f9f9; /* Helles Grau für Hintergrund */
-    --badge-ongoing: #f0ad4e; /* Orange für laufende Geschichten */
-    --badge-completed: #5cb85c; /* Grün für abgeschlossene Geschichten */
-    --badge-locked: #6c757d; /* Grau für gesperrte Geschichten */
-    --badge-private: #d9534f; /* Rot für private Geschichten */
-    --badge-public: #5bc0de; /* Blau für öffentliche Geschichten */
-}
-
-/* Anwendung der Primär- und Sekundärfarben */
-body {
-    background-color: var(--background-color);
-    color: var(--text-color);
-    font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif;
-}
-
-.navbar {
-    background-color: var(--primary-color) !important;
-}
-
-.navbar-brand, .navbar-nav .nav-link {
-    color: #ffffff !important;
-}
-
-.btn-primary {
-    background-color: var(--primary-color);
-    border-color: var(--primary-color);
-}
-
-.btn-primary:hover {
-    background-color: darken(var(--primary-color), 10%);
-    border-color: darken(var(--primary-color), 10%);
-}
-
-.btn-secondary {
-    background-color: var(--secondary-color);
-    border-color: var(--secondary-color);
-}
-
-.btn-secondary:hover {
-    background-color: darken(var(--secondary-color), 10%);
-    border-color: darken(var(--secondary-color), 10%);
-}
-
-/* Anpassung der Tabellen */
-.table-primary th {
-    background-color: var(--primary-color);
-    color: #ffffff;
-}
-
-.table tbody tr:hover {
-    background-color: rgba(0, 0, 0, 0.05);
-}
-
-/* Badges für Statusanzeige */
-.badge.bg-warning.text-dark {
-    background-color: var(--badge-ongoing) !important;
-}
-
-.badge.bg-success {
-    background-color: var(--badge-completed) !important;
-}
-
-.badge.bg-secondary {
-    background-color: var(--badge-locked) !important;
-}
-
-.badge.bg-danger {
-    background-color: var(--badge-private) !important;
-}
-
-.badge.bg-info.text-dark {
-    background-color: var(--badge-public) !important;
-}
-
-/* Anpassung der Überschrift */
-h1 {
-    font-size: 2.5rem;
-    margin-bottom: 1rem;
-    color: var(--primary-color);
-}
-
-/* Button-Stile */
-.btn-success {
-    background-color: var(--secondary-color);
-    border-color: var(--secondary-color);
-}
-
-.btn-success:hover {
-    background-color: darken(var(--secondary-color), 10%);
-    border-color: darken(var(--secondary-color), 10%);
-}
-
-/* Stil für abgeschlossene Geschichten als Buchkapitel */
-.completed-story {
-    background-color: #ffffff;
-    padding: 2rem;
-    border-radius: 8px;
-    box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
-    line-height: 1.6;
-    font-family: 'Georgia', serif;
-    margin-bottom: 2rem;
-}
-
-.completed-story h2 {
-    color: var(--primary-color);
-    margin-bottom: 1.5rem;
-}
-
-/* Responsive Anpassungen */
-@media (max-width: 768px) {
-    h1 {
-        font-size: 2rem;
-    }
-}
-
-@media (max-width: 576px) {
-    .navbar-brand {
-        font-size: 1.25rem;
-    }
-
-    .btn {
-        font-size: 0.9rem;
-        padding: 0.5rem 1rem;
-    }
-}
-
-/* Formular-Stile */
-form .form-control {
-    border-radius: 4px;
-    border: 1px solid #ced4da;
-}
-
-form .form-label {
-    font-weight: 600;
-    color: var(--text-color);
-}
-
-/* Footer-Stile */
-footer {
-    background-color: var(--primary-color);
-    color: #ffffff;
-    padding: 1rem 0;
-    text-align: center;
-    position: fixed;
-    width: 100%;
-    bottom: 0;
-}
-
-footer a {
-    color: #ffffff;
-    text-decoration: underline;
-}
-
-footer a:hover {
-    color: #d1e7ff;
-    text-decoration: none;
-}
+:root{color-scheme:light;--ink:#172b3b;--muted:#465969;--brand:#205c90;--surface:#fff;--bg:#f4f7fa;--line:#cbd6df}
+*,*::before,*::after{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:1rem/1.65 system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;min-height:100vh;display:flex;flex-direction:column}
+.site-header{background:var(--brand);color:#fff}
+nav{max-width:64rem;margin:auto;padding:1rem;display:flex;align-items:center;justify-content:space-between;gap:1rem;flex-wrap:wrap}
+nav a{color:inherit;font-weight:650}
+main{width:min(100%,64rem);margin:auto;padding:2rem 1rem;flex:1}
+h1,h2,h3{line-height:1.25;overflow-wrap:anywhere}
+h1{font-size:clamp(1.7rem,4vw,2.6rem)}
+a{color:var(--brand);text-underline-offset:.2em}
+p{overflow-wrap:anywhere}
+.panel,.completed-story{background:var(--surface);border:1px solid var(--line);border-radius:.7rem;padding:clamp(1rem,3vw,2rem);margin:1rem 0}
+.story-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,16rem),1fr));gap:1rem}
+.story-list .panel{margin:0}
+form.panel{max-width:42rem;display:grid;gap:.7rem}
+label{font-weight:600}
+input,textarea,select{width:100%;font:inherit;color:inherit;background:#fff;border:1px solid #71869a;border-radius:.35rem;padding:.65rem;min-width:0}
+textarea{resize:vertical}
+.check{display:flex;align-items:flex-start;gap:.6rem;font-weight:400}
+.check input{width:1.1rem;height:1.1rem;margin-top:.25rem;flex:none}
+button,.button{font:inherit;font-weight:600;display:inline-block;width:fit-content;background:var(--brand);color:#fff;border:1px solid transparent;border-radius:.35rem;padding:.65rem 1rem;text-decoration:none;cursor:pointer}
+button:hover,.button:hover{background:#15466e}
+:focus-visible{outline:3px solid #b66b00;outline-offset:3px}
+.notice,.error{padding:.75rem 1rem;border-radius:.35rem;border:1px solid #a2b9c9;background:#e8f4fa}
+.error{color:#861c24;background:#fff0f0;border-color:#c98085}
+.hint{color:var(--muted);font-size:.92rem;margin:.25rem 0}
+.completed-story{font:1.15rem/1.9 Georgia,serif;background:linear-gradient(145deg,#fff,#f8f3e8)}
+.completed-story p{white-space:pre-wrap}
+.story-image{width:100%;max-height:22rem;object-fit:cover;border-radius:.45rem}
+footer{padding:1rem;text-align:center;border-top:1px solid var(--line)}
+@media(max-width:35rem){main{padding:1rem}nav{align-items:flex-start;flex-direction:column}}
