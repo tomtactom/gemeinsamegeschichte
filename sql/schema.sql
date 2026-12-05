@@ -16,6 +16,8 @@ CREATE TABLE IF NOT EXISTS stories (
     access_key CHAR(64) CHARACTER SET ascii COLLATE ascii_bin NULL,
     participant_finish BOOLEAN NOT NULL DEFAULT FALSE,
     use_pixabay BOOLEAN NOT NULL DEFAULT TRUE,
+    image_attempt_at BIGINT UNSIGNED NOT NULL DEFAULT 0,
+    private_narration BOOLEAN NOT NULL DEFAULT FALSE,
     last_writer CHAR(64) CHARACTER SET ascii COLLATE ascii_bin NULL,
     background_image_url VARCHAR(2048) NULL,
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
@@ -66,4 +68,13 @@ CREATE TABLE IF NOT EXISTS pixabay_cache (
 CREATE TABLE IF NOT EXISTS service_settings (
     name VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin PRIMARY KEY,
     value TEXT NOT NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS story_audio (
+    story_id INT NOT NULL,
+    cache_key CHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+    audio MEDIUMBLOB NOT NULL,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (story_id,cache_key),
+    FOREIGN KEY (story_id) REFERENCES stories(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

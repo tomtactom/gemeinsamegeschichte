@@ -26,7 +26,7 @@ if ($installed && !$configError && $runtime) {
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $action = input('action');
-    if ($installed && $serviceReady && in_array($action,['service_login','service_logout','service_save'],true)) {
+    if ($installed && $serviceReady && in_array($action,['service_login','service_logout','service_save','test_eleven','test_pixabay'],true)) {
         if ($action==='service_login') {
             rate_limit($conn,'site-setup-login',8);
             $secret=setup_secret();
@@ -39,6 +39,22 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         } elseif ($action==='service_logout') {
             unset($_SESSION['setup_service_grant']);
             redirect('setup.php');
+        } elseif (in_array($action,['test_eleven','test_pixabay'],true)) {
+            if (!setup_service_authorized()) fail(403,'Setup-Anmeldung erforderlich.');
+            rate_limit($conn,'integration-test',10,3600);
+            if ($action==='test_eleven') {
+                rate_limit($conn,'speech-installation',100,86400,true);
+                [$sample,$message]=eleven_audio('Hallo. Dies ist ein kurzer Test deiner ElevenLabs-Erzählstimme.');
+                if ($sample===null) fail(502,$message??'Audio-Test fehlgeschlagen.');
+                header('Content-Type: audio/mpeg');echo $sample;exit;
+            }
+            $key=service_setting('STORY_PIXABAY_KEY');
+            if ($key==='' || !function_exists('curl_init')) fail(503,'Pixabay-Schlüssel oder PHP-cURL fehlt.');
+            $url='https://pixabay.com/api/?'.http_build_query(['key'=>$key,'q'=>'forest','image_type'=>'photo','per_page'=>3,'safesearch'=>'true']);
+            $response=bounded_https_get($url,1000000,8);
+            $data=$response===null?null:json_decode($response,true);
+            if (empty($data['hits'])) fail(502,'Pixabay liefert keine Bilder. Schlüssel, Serververbindung und API-Kontingent prüfen.');
+            header('Content-Type: text/plain; charset=UTF-8');echo 'Pixabay antwortet erfolgreich und liefert Bildtreffer.';exit;
         } else {
             if (!setup_service_authorized()) fail(403,'Setup-Anmeldung erforderlich.');
             $updates=[];
@@ -55,6 +71,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 foreach($updates as $name=>$value) $conn->execute_query('INSERT INTO service_settings(name,value) VALUES (?,?) ON DUPLICATE KEY UPDATE value=VALUES(value)',[$name,$value]);
                 $conn->commit();
             } catch(Throwable $e) { $conn->rollback(); throw $e; }
+            if (isset($updates['STORY_PIXABAY_KEY'])) $conn->execute_query('UPDATE stories SET image_attempt_at=0 WHERE status=\'completed\'');
             redirect('setup.php','API-Einstellungen gespeichert. Die Datenbankkonfiguration bleibt unverändert.');
         }
     } elseif ($installed || !$runtime || $dir === null || !is_writable($dir)) {
@@ -148,7 +165,7 @@ page_start('Einrichtungsassistent');
 <?php if ($installed && $serviceReady): ?>
 <section class="panel"><h2>Integrationen &amp; Updates</h2>
 <?php if (setup_service_authorized()): ?>
-<p>API-Schlüssel ergänzen, austauschen oder deaktivieren. Die bestehenden Schlüssel werden nicht angezeigt. Leere Eingaben behalten die bisherigen Werte.</p>
+<p>API-Schlüssel ergänzen, austauschen oder deaktivieren. Die bestehenden Schlüssel werden nicht angezeigt. Leere Eingaben behalten die bisherigen Werte.</p><p class="hint">ElevenLabs benötigt einen <a href="https://elevenlabs.io/app/settings/api-keys" rel="noopener noreferrer">ElevenAPI-Schlüssel mit Text-to-Speech-Berechtigung</a>. Die Voice-ID findest du in der <a href="https://elevenlabs.io/app/voice-library" rel="noopener noreferrer">Voice Library</a>. Ein ElevenReader-Abo allein stellt keinen ElevenAPI-Schlüssel bereit.</p>
 <form method="post" class="suggest-form" action="setup.php"><?php csrf_field(); ?><input type="hidden" name="action" value="service_save">
 <?php foreach (['STORY_PIXABAY_KEY'=>['pixabay','Pixabay'],'STORY_ELEVENLABS_KEY'=>['elevenlabs','ElevenLabs']] as $name=>[$field,$label]): $envLocked=getenv($name)!==false && getenv($name)!==''; ?>
 <label for="integration-<?= $field ?>"><?= $label ?> API-Schlüssel · <?= service_setting($name)!==''?'Hinterlegt':'Nicht hinterlegt' ?></label>
@@ -156,7 +173,8 @@ page_start('Einrichtungsassistent');
 <?php if ($envLocked): ?><p class="hint">Durch Serverumgebung vorgegeben.</p><?php else: ?><label class="check"><input type="checkbox" name="remove_<?= $field ?>" value="1"> Integration deaktivieren</label><?php endif; ?>
 <?php endforeach; ?>
 <label for="integration-voice">ElevenLabs Voice-ID</label><input id="integration-voice" name="elevenvoice" maxlength="80" placeholder="<?= escape(service_setting('STORY_ELEVENLABS_VOICE','JBFqnCBsd6RMkjVDRZzb')) ?>">
-<p class="hint">Die Schlüssel werden serverseitig in der Datenbank gespeichert. Kein automatischer Versand privater Geschichten. API-Kontingente können verbraucht werden.</p><button type="submit">Integrationen speichern</button></form>
+<p class="hint">Die Schlüssel werden serverseitig in der Datenbank gespeichert. Private Geschichten bleiben standardmäßig von ElevenLabs ausgeschlossen. Eine ausdrückliche Freigabe je Geschichte ist möglich. API-Kontingente können verbraucht werden.</p><button type="submit">Integrationen speichern</button></form>
+<div class="integration-tests" id="integration-tests" data-csrf="<?= escape($_SESSION['csrf']) ?>"><h3>Verbindung testen</h3><button type="button" class="secondary" data-integration-test="test_pixabay">Pixabay testen</button> <button type="button" class="secondary" data-integration-test="test_eleven">ElevenLabs-Stimme testen</button><audio id="test-audio" controls hidden></audio><p id="integration-status" role="status"></p><p class="hint">Der Stimmtest verwendet einen kurzen Beispielsatz und kann API-Kontingent verbrauchen.</p></div>
 <form method="post" action="setup.php"><?php csrf_field(); ?><button name="action" value="service_logout" type="submit" class="secondary">Setup abmelden</button></form>
 <?php else: ?><p>Die Erstinstallation bleibt gesperrt. Melde dich mit dem Setup-Passwort (STORY_SETUP_PASSWORD, falls konfiguriert; sonst dem Datenbankpasswort) an.</p>
 <form method="post" class="suggest-form" action="setup.php"><?php csrf_field(); ?><input type="hidden" name="action" value="service_login"><label for="setup-password">Setup-Passwort</label><input id="setup-password" type="password" name="setup_password" required autocomplete="current-password"><button type="submit">Integrationen verwalten</button></form>

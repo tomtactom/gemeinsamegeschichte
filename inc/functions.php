@@ -84,8 +84,8 @@ function can_write(array $story): bool {
 
 // Fixed-window counters are shared across sessions, not stored in client cookies.
 // REMOTE_ADDR is intentionally used rather than untrusted X-Forwarded-For.
-function rate_limit(mysqli $db, string $scope, int $limit, int $seconds = 900): void {
-    $bucket = hash('sha256', $scope . '|' . ($_SERVER['REMOTE_ADDR'] ?? 'unknown'));
+function rate_limit(mysqli $db, string $scope, int $limit, int $seconds = 900, bool $global = false): void {
+    $bucket = hash('sha256', $scope . '|' . ($global ? 'installation' : ($_SERVER['REMOTE_ADDR'] ?? 'unknown')));
     $window = intdiv(time(), $seconds) * $seconds;
     $db->begin_transaction();
     try {
@@ -177,7 +177,7 @@ function safe_image_url(mixed $url): ?string {
     return $url;
 }
 
-function analyze_and_set_background(mysqli $db, int $id): void {
+function analyze_and_set_background(mysqli $db, int $id, bool $force = false): void {
     $key = service_setting('STORY_PIXABAY_KEY');
     if (!$key || !function_exists('curl_init')) {
         return;
@@ -187,6 +187,9 @@ function analyze_and_set_background(mysqli $db, int $id): void {
         if ($story['is_private'] || !$story['use_pixabay'] || !story_revealed($story)) {
             return;
         }
+        // One automatic lookup per story per six hours, including failed lookups.
+        $db->execute_query('UPDATE stories SET image_attempt_at=? WHERE id=? AND (image_attempt_at<? OR ?=1)',[time(),$id,time()-21600,(int)$force]);
+        if ($db->affected_rows!==1) return;
         $result = $db->execute_query('SELECT sentence FROM sentences WHERE story_id = ? ORDER BY id', [$id]);
         $words = []; $pairs = [];
         $stop = explode(' ', 'einen einem einer diese dieser hatte waren wurde konnte haben werden nicht seine ihren ihrem durch immer etwas plötzlich sagte fragte antwortete dachte gerade wieder selbst beiden danach damals bevor während einfach würde sollte wollte konnte bereits nichts alles ihnen einer einem schließlich dieser dieses damit ihnen genau zurück menschen geschichte');
@@ -204,17 +207,19 @@ function analyze_and_set_background(mysqli $db, int $id): void {
         }
         arsort($words); arsort($pairs);
         [,,$themeQuery] = story_theme(story_full_text($db,$id));
-        $queries = array_map(static fn($q)=>[$q,'de'],array_slice(array_keys($words),0,4));
+        $queries = array_map(static fn($q)=>[$q,'de'],array_slice(array_keys($words),0,3));
         if ($themeQuery!=='') array_unshift($queries,[$themeQuery,'en']);
-        $queries = array_slice($queries,0,4);
+        // A broad illustration search is only used when specific results are unavailable.
+        $queries[]=['open book story','en'];
+        $queries = array_slice($queries,0,5);
         $candidates=[];
         foreach ($queries as [$query,$lang]) {
-            $cacheKey = hash('sha256','pixabay-photo-v2:' . hash('sha256',$key) . ':' . $lang . ':' . $query);
+            $cacheKey = hash('sha256','pixabay-photo-v3:' . hash('sha256',$key) . ':' . $lang . ':' . $query);
             $cached = $db->execute_query('SELECT response FROM pixabay_cache WHERE cache_key=? AND expires_at>?',[$cacheKey,time()])->fetch_assoc();
             if ($cached) { $response = $cached['response']; }
             else {
                 $url = 'https://pixabay.com/api/?' . http_build_query(['key'=>$key, 'q'=>$query, 'lang'=>$lang, 'image_type'=>'photo', 'per_page'=>20, 'safesearch'=>'true','orientation'=>'horizontal']);
-                $response = bounded_https_get($url,2000000,4);
+                $response = bounded_https_get($url,2000000,6);
                 if ($response === null) continue;
                 $decoded = json_decode($response,true);
                 if (!is_array($decoded['hits'] ?? null)) continue;
@@ -223,7 +228,7 @@ function analyze_and_set_background(mysqli $db, int $id): void {
             }
             $data = json_decode($response, true);
             foreach (($data['hits'] ?? []) as $rank=>$hit) {
-                $image = safe_image_url($hit['webformatURL'] ?? null) ?? safe_image_url($hit['largeImageURL'] ?? null);
+                $image = safe_image_url($hit['webformatURL'] ?? null) ?? safe_image_url($hit['largeImageURL'] ?? null) ?? safe_image_url($hit['previewURL'] ?? null);
                 if ($image === null) continue;
                 preg_match_all('/\p{L}{4,35}/u', mb_strtolower((string)($hit['tags'] ?? ''), 'UTF-8'), $tags);
                 $score = 0; $matched = 0;
@@ -235,15 +240,17 @@ function analyze_and_set_background(mysqli $db, int $id): void {
                 $queryTags=explode(' ',mb_strtolower($query,'UTF-8'));
                 $queryMatch=count(array_intersect($queryTags,$tags[0]));
                 $score=$score*4+$queryMatch*3+($lang==='en'?6:0)+max(0,3-(int)$rank);
+                if ($query==='open book story') $score=1;
                 if ($matched>=1 || $queryMatch>=1 || ($lang==='en' && $rank<3)) {
-                    $candidate=['url'=>$image,'source'=>safe_image_url($hit['pageURL'] ?? null),'score'=>$score];
+                    $candidate=['url'=>$image,'alternate'=>safe_image_url($hit['largeImageURL'] ?? null),'source'=>safe_image_url($hit['pageURL'] ?? null),'score'=>$score];
                     if (!isset($candidates[$image]) || $score>$candidates[$image]['score']) $candidates[$image]=$candidate;
                 }
             }
         }
         usort($candidates,static fn($a,$b)=>$b['score']<=>$a['score']);
-        foreach(array_slice($candidates,0,3) as $candidate) {
+        foreach(array_slice($candidates,0,4) as $candidate) {
             $bytes = bounded_https_get($candidate['url'], 2500000, 5);
+            if ($bytes===null && !empty($candidate['alternate']) && $candidate['alternate']!==$candidate['url']) $bytes=bounded_https_get($candidate['alternate'],2500000,5);
             $info = $bytes === null ? false : @getimagesizefromstring($bytes);
             $mime = $info['mime'] ?? '';
             if (in_array($mime,['image/jpeg','image/png','image/webp'],true) && $info[0] <= 4096 && $info[1] <= 4096) {
@@ -395,10 +402,17 @@ function bounded_https_get(string $url, int $limit, int $seconds): ?string {
         $buffer .= $chunk; return strlen($chunk);
     }]);
     $ok=curl_exec($ch);
-    return $ok !== false && curl_getinfo($ch,CURLINFO_RESPONSE_CODE)===200 ? $buffer : null;
+    $code=curl_getinfo($ch,CURLINFO_RESPONSE_CODE);
+    if ($ok===false || $code!==200) {
+        error_log('Pixabay request failed: HTTP '.(int)$code.' curl '.curl_errno($ch));
+        return null;
+    }
+    return $buffer;
 }
 function story_image_source(mysqli $db,int $id): ?array {
-    return $db->execute_query('SELECT source_url FROM story_images WHERE story_id=?',[$id])->fetch_assoc() ?: null;
+    $row=$db->execute_query('SELECT source_url,mime,image FROM story_images WHERE story_id=?',[$id])->fetch_assoc();
+    if (!$row || !in_array($row['mime'],['image/jpeg','image/png','image/webp'],true) || !@getimagesizefromstring($row['image'])) return null;
+    return ['source_url'=>$row['source_url']];
 }
 
 
@@ -488,8 +502,7 @@ function story_theme(string $text): array {
 }
 function story_full_text(mysqli $db,int $id): string { return implode(' ',story_text_parts($db,$id)); }
 function narration_allowed(mysqli $db,array $story): bool {
-    if (!story_revealed($story) || $story['is_private'] || !can_write($story)) return false;
-    return !no_participation_password($story) || authorized($story,'admin') || local_device_matches($story) || (!local_mode($story) && has_written($db,(int)$story['id']));
+    return story_revealed($story) && can_read($story) && (!$story['is_private'] || !empty($story['private_narration']));
 }
 function setup_secret(): string {
     $secret=getenv('STORY_SETUP_PASSWORD');
@@ -504,3 +517,70 @@ function setup_service_authorized(): bool {
     $grant=$_SESSION['setup_service_grant'] ?? [];
     return $secret!=='' && ($grant['expires'] ?? 0)>=time() && hash_equals(hash('sha256',$secret),(string)($grant['proof'] ?? ''));
 }
+
+
+// The fallback is an original, deterministic vector cover, never an external request.
+function story_cover_svg(string $theme,int $id): string {
+    $palettes=[
+        'forest'=>['#d5e5bb','#66866b','#284e43'],
+        'ocean'=>['#bee5e8','#5f9ba8','#214c69'],
+        'night'=>['#626b96','#383953','#181a31'],
+        'city'=>['#f5cda8','#ab7772','#514963'],
+        'space'=>['#8d88c8','#504775','#272444'],
+        'journey'=>['#edc99c','#ab8268','#534b55'],
+        'warm'=>['#fbd9ad','#d99078','#8a565f'],
+        'magic'=>['#e1c5e9','#9373a7','#46375f'],
+        'paper'=>['#f3dfb7','#c5a77f','#70634e'],
+    ];
+    [$sky,$mid,$dark]=$palettes[$theme]??$palettes['paper'];
+    $sun=280+($id%7)*104;
+    $art='';
+    if(in_array($theme,['night','space','magic'],true)) {
+        for($i=0;$i<30;$i++){ $x=($i*173+$id*31)%1200; $y=($i*67+$id*13)%300; $art.='<circle cx="'.$x.'" cy="'.$y.'" r="'.(1+$i%3).'" fill="#fff5da" opacity=".8"/>'; }
+    }
+    if($theme==='forest'){
+        for($i=0;$i<13;$i++){ $x=$i*104-40; $h=95+(($id+$i*37)%140); $y=405-$h; $art.='<path d="M'.$x.' 430 l60 -'.$h.' 60 '.$h.'Z" fill="'.$dark.'" opacity=".83"/><path d="M'.($x+60).' '.$y.'v'.($h+25).'" stroke="'.$dark.'" stroke-width="8"/>'; }
+    } elseif($theme==='ocean'){
+        $art.='<path d="M0 350 Q150 300 300 350T600 350T900 350T1200 350V560H0Z" fill="'.$mid.'"/><path d="M0 420 Q150 365 300 420T600 420T900 420T1200 420V560H0Z" fill="'.$dark.'"/><path d="M765 318l74 -90v90Z" fill="#fff5dc"/><path d="M755 325h108l-18 17h-75Z" fill="'.$dark.'"/>';
+    } elseif($theme==='city'){
+        for($i=0;$i<12;$i++){ $x=$i*110; $h=80+(($id+$i*47)%180); $art.='<rect x="'.$x.'" y="'.(430-$h).'" width="83" height="'.$h.'" rx="3" fill="'.$dark.'"/>'; for($j=0;$j<3;$j++) $art.='<rect x="'.($x+15+$j*20).'" y="'.(446-$h).'" width="8" height="15" fill="#f3d9a8" opacity=".8"/>'; }
+    } elseif($theme==='space'){
+        $art.='<circle cx="850" cy="170" r="95" fill="'.$mid.'"/><ellipse cx="850" cy="170" rx="150" ry="31" transform="rotate(-20 850 170)" fill="none" stroke="#f3dfcb" stroke-width="8" opacity=".65"/>';
+    } elseif($theme==='magic'){
+        $art.='<path d="M410 430V255h55v-65l38-55 38 55v65h92v-85l42-55 42 55v85h55v175Z" fill="'.$dark.'"/><path d="M565 430v-75q35-75 70 0v75Z" fill="'.$sky.'"/>';
+    } elseif($theme==='paper'||$theme==='warm'){
+        $art.='<path d="M600 375 Q465 280 300 320V440Q470 406 600 485Q730 406 900 440V320Q735 280 600 375Z" fill="#fff1d3" opacity=".9"/><path d="M600 375v110M335 351q120-20 230 41M635 392q115-61 230-41" stroke="'.$mid.'" stroke-width="5" fill="none"/>';
+    } else {
+        $art.='<path d="M0 435L275 150l128 160 147-100 220 225Z M430 435L810 100l390 335Z" fill="'.$dark.'" opacity=".82"/><path d="M740 175l70-75 80 74-46-10-33 20-30-20Z" fill="#f7eadb" opacity=".9"/>';
+    }
+    return '<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="560" viewBox="0 0 1200 560"><defs><linearGradient id="sky" x2="0" y2="1"><stop stop-color="'.$sky.'"/><stop offset="1" stop-color="'.$mid.'"/></linearGradient></defs><rect width="1200" height="560" fill="url(#sky)"/><circle cx="'.$sun.'" cy="130" r="74" fill="#fff1cf" opacity=".77"/><path d="M0 385Q210 230 430 365T820 330T1200 355V560H0Z" fill="'.$mid.'" opacity=".85"/>'.$art.'<path d="M0 470Q260 400 510 480T1200 445V560H0Z" fill="'.$dark.'" opacity=".9"/></svg>';
+}
+
+function eleven_error(int $status): string {
+    return match($status) {
+        0 => 'ElevenLabs ist vom Server aus nicht erreichbar (Netzwerk/TLS).',
+        400,422 => 'ElevenLabs hat die Anfrage abgelehnt. Stimme und Modell im Setup prüfen.',
+        401,403 => 'ElevenLabs: API-Schlüssel, Berechtigung für Text-to-Speech oder Voice-ID prüfen.',
+        402,429 => 'ElevenLabs: Kontingent, Tarif oder Anfragelimit erreicht.',
+        404 => 'ElevenLabs: Die konfigurierte Stimme ist nicht verfügbar.',
+        default => 'ElevenLabs ist momentan nicht verfügbar (HTTP '.$status.').',
+    };
+}
+function eleven_audio(string $text): array {
+    $key=service_setting('STORY_ELEVENLABS_KEY');
+    $voice=service_setting('STORY_ELEVENLABS_VOICE','JBFqnCBsd6RMkjVDRZzb');
+    if (!speech_enabled() || preg_match('/[\r\n]/',$key)) return [null,'ElevenLabs im Setup konfigurieren (API-Schlüssel, Voice-ID und PHP-cURL).'];
+    $buffer='';
+    $ch=curl_init('https://api.elevenlabs.io/v1/text-to-speech/'.rawurlencode($voice).'?output_format=mp3_44100_128');
+    curl_setopt_array($ch,[CURLOPT_CONNECTTIMEOUT=>5,CURLOPT_TIMEOUT=>50,CURLOPT_FOLLOWLOCATION=>false,CURLOPT_PROTOCOLS_STR=>'https',CURLOPT_POST=>true,
+        CURLOPT_HTTPHEADER=>['xi-api-key: '.$key,'Content-Type: application/json','Accept: audio/mpeg'],
+        CURLOPT_POSTFIELDS=>json_encode(['text'=>$text,'model_id'=>'eleven_multilingual_v2'],JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE),
+        CURLOPT_WRITEFUNCTION=>static function($ch,string $chunk) use (&$buffer): int { if(strlen($buffer)+strlen($chunk)>8000000)return 0;$buffer.=$chunk;return strlen($chunk); }]);
+    $ok=curl_exec($ch); $code=(int)curl_getinfo($ch,CURLINFO_RESPONSE_CODE);$type=(string)curl_getinfo($ch,CURLINFO_CONTENT_TYPE);
+    if($ok===false || $code!==200 || !str_starts_with($type,'audio/') || $buffer===''){
+        error_log('ElevenLabs audio failed: HTTP '.$code.' curl '.curl_errno($ch));
+        return [null,eleven_error($code)];
+    }
+    return [$buffer,null];
+}
+function audio_cache_key(string $voice,string $text): string {return hash('sha256','eleven_multilingual_v2:mp3_44100_128:'.$voice."\n".$text);}

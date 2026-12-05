@@ -80,3 +80,8 @@ assert "API-Einstellungen gespeichert" in locked and "test-api-secret" not in lo
 locked,_=post(other,"setup.php",locked,action="service_logout")
 assert "Integrationen speichern" not in locked
 print("Protected post-install integration settings passed")
+
+locked,_=request(other,"setup.php")
+post(other,"setup.php",locked,403,action="test_eleven")
+post(other,"setup.php",locked,403,action="test_pixabay")
+print("Integration test endpoints require setup authorization")

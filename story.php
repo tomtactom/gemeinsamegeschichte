@@ -15,11 +15,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET' && ($_GET['view'] ?? '') === 'state') {
     echo json_encode(turn_state($story), JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE);
     exit;
 }
-if ($_SERVER['REQUEST_METHOD'] === 'GET' && ($_GET['view'] ?? '') === 'image') {
-    if ($story['is_private'] || !$story['use_pixabay'] || !story_revealed($story)) fail(404,'Bild nicht verfügbar.');
-    $image = $conn->execute_query('SELECT mime,image FROM story_images WHERE story_id=?',[$id])->fetch_assoc();
-    if (!$image || !in_array($image['mime'],['image/jpeg','image/png','image/webp'],true)) fail(404,'Bild nicht verfügbar.');
-    header('Content-Type: '.$image['mime']); echo $image['image']; exit;
+if (in_array($_SERVER['REQUEST_METHOD'],['GET','HEAD'],true) && ($_GET['view'] ?? '') === 'image') {
+    if (!can_read($story) || !story_revealed($story)) fail(404,'Bild nicht verfügbar.');
+    if (!$story['is_private'] && $story['use_pixabay'] && !isset($_GET['fallback'])) {
+        $image = $conn->execute_query('SELECT mime,image FROM story_images WHERE story_id=?',[$id])->fetch_assoc();
+        if ($image && in_array($image['mime'],['image/jpeg','image/png','image/webp'],true) && @getimagesizefromstring($image['image'])) {
+            header('Content-Type: '.$image['mime']); echo $image['image']; exit;
+        }
+    }
+    [$theme]=story_theme(story_full_text($conn,$id));
+    header('Content-Type: image/svg+xml; charset=UTF-8'); echo story_cover_svg($theme,$id); exit;
 }
 if ($_SERVER['REQUEST_METHOD'] === 'GET' && ($_GET['view'] ?? '') === 'text') {
     if (!can_read($story) || !story_revealed($story)) fail(403,'Geschichte noch nicht verfügbar.');
@@ -29,21 +34,50 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET' && ($_GET['view'] ?? '') === 'text') {
 }
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $action = input('action');
-    if ($action === 'speech') {
-        if (!narration_allowed($conn,$story) || !speech_enabled()) fail(403,'Vorlesen nicht verfügbar.');
-        $part = filter_var(input('part'), FILTER_VALIDATE_INT, ['options'=>['min_range'=>0]]);
-        $parts = story_text_parts($conn,$id);
-        if ($part === false || !isset($parts[$part])) fail(400,'Ungültiger Audioabschnitt.');
-        rate_limit($conn,'speech-global',30,3600);
-        rate_limit($conn,'speech:'.$id,20,3600);
-        $key = service_setting('STORY_ELEVENLABS_KEY');
-        if (preg_match('/[\r\n]/',$key)) fail(503,'Sprachdienst nicht verfügbar.');
-        $voice = service_setting('STORY_ELEVENLABS_VOICE','JBFqnCBsd6RMkjVDRZzb');
+    if ($action === 'cover_refresh') {
+        if (!can_read($story) || !story_revealed($story) || $story['is_private'] || !$story['use_pixabay']) fail(403,'Bildsuche nicht verfügbar.');
+        rate_limit($conn,'cover-refresh',30,3600);
         session_write_close();
-        $ch = curl_init('https://api.elevenlabs.io/v1/text-to-speech/'.rawurlencode($voice).'?output_format=mp3_44100_128');
-        curl_setopt_array($ch,[CURLOPT_RETURNTRANSFER=>true,CURLOPT_CONNECTTIMEOUT=>5,CURLOPT_TIMEOUT=>45,CURLOPT_FOLLOWLOCATION=>false,CURLOPT_PROTOCOLS_STR=>'https',CURLOPT_POST=>true,CURLOPT_HTTPHEADER=>['xi-api-key: '.$key,'Content-Type: application/json','Accept: audio/mpeg'],CURLOPT_POSTFIELDS=>json_encode(['text'=>$parts[$part],'model_id'=>'eleven_multilingual_v2'],JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE)]);
-        $audio=curl_exec($ch); $code=curl_getinfo($ch,CURLINFO_RESPONSE_CODE); $type=curl_getinfo($ch,CURLINFO_CONTENT_TYPE);
-        if ($code!==200 || !is_string($audio) || !str_starts_with((string)$type,'audio/') || strlen($audio)>25000000) fail(502,'Vorlesen derzeit nicht verfügbar. Die Geschichte bleibt lesbar.');
+        if (!story_image_source($conn,$id) && (int)$story['image_attempt_at']<time()-21600 && service_setting('STORY_PIXABAY_KEY')!=='') {
+            rate_limit($conn,'cover-installation',60,3600,true);
+            analyze_and_set_background($conn,$id);
+        }
+        $source=story_image_source($conn,$id);
+        header('Content-Type: application/json; charset=UTF-8');echo json_encode(['available'=>$source!==null,'source'=>$source?safe_image_url($source['source_url']):null]);exit;
+    } elseif ($action === 'speech') {
+        if (!narration_allowed($conn,$story)) fail(403,'Vorlesen für diese Geschichte nicht freigegeben.');
+        if ($story['is_private'] && input('consent')!=='1') fail(403,'Bestätige die Übertragung an ElevenLabs.');
+        if (!speech_enabled()) fail(503,'ElevenLabs ist noch nicht eingerichtet. API-Schlüssel und Voice-ID im Setup prüfen.');
+        $part=filter_var(input('part'),FILTER_VALIDATE_INT,['options'=>['min_range'=>0]]);
+        $parts=story_text_parts($conn,$id);
+        if ($part===false || !isset($parts[$part])) fail(400,'Ungültiger Audioabschnitt.');
+        $cacheKey=audio_cache_key(service_setting('STORY_ELEVENLABS_VOICE','JBFqnCBsd6RMkjVDRZzb'),$parts[$part]);
+        $cached=$conn->execute_query('SELECT audio FROM story_audio WHERE story_id=? AND cache_key=?',[$id,$cacheKey])->fetch_assoc();
+        if ($cached) { header('Content-Type: audio/mpeg'); echo $cached['audio']; exit; }
+        rate_limit($conn,'speech-generation',30,3600);
+        session_write_close();
+        $lock=hash('sha256','story-audio:'.$id.':'.$cacheKey);
+        $acquired=$conn->execute_query('SELECT GET_LOCK(?,2) AS locked',[$lock])->fetch_assoc();
+        if ((int)$acquired['locked']!==1) fail(409,'Dieser Audioabschnitt wird gerade erstellt. Erneut auf Play drücken.');
+        $audio=null;$problem=null;
+        try {
+            $cached=$conn->execute_query('SELECT audio FROM story_audio WHERE story_id=? AND cache_key=?',[$id,$cacheKey])->fetch_assoc();
+            if ($cached) $audio=$cached['audio'];
+            else {
+                rate_limit($conn,'speech-installation',100,86400,true);
+                [$audio,$problem]=eleven_audio($parts[$part]);
+                if ($audio!==null) {
+                    try {
+                        $conn->begin_transaction();
+                        $latest=find_story($conn,$id,true);
+                        if (!narration_allowed($conn,$latest)) { $audio=null;$problem='Vorlesefreigabe wurde geändert.'; }
+                        else $conn->execute_query('INSERT INTO story_audio(story_id,cache_key,audio) VALUES (?,?,?) ON DUPLICATE KEY UPDATE audio=VALUES(audio)',[$id,$cacheKey,$audio]);
+                        $conn->commit();
+                    } catch(Throwable $e) { $conn->rollback();error_log('Audio cache write failed: '.get_class($e)); }
+                }
+            }
+        } finally { $conn->execute_query('SELECT RELEASE_LOCK(?)',[$lock]); }
+        if ($audio===null) fail(502,$problem??'ElevenLabs konnte kein Audio erzeugen.');
         header('Content-Type: audio/mpeg'); echo $audio; exit;
     } elseif ($action === 'login') {
         if (login($conn, $story, 'participation', input('password'))) {
@@ -108,7 +142,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 }
                 $conn->commit();
                 unset($_SESSION['title_ready'][$id]);
-                if ($revealed) analyze_and_set_background($conn,$id);
+                // The reading cover upgrades lazily; revealing the text never waits for Pixabay.
                 redirect(story_url($id),$revealed?'Alle Titel sind da. Eure Geschichte ist bereit!':'Dein Titel wurde gespeichert.');
             }
         } catch(Throwable $e) { $conn->rollback(); throw $e; }
@@ -154,7 +188,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     if ($max !== null && $count >= (int)$max) {
                         $conn->execute_query("UPDATE stories SET status = 'completed',title_pending=? WHERE id = ?", [title_round_needed($conn,$id),$id]);
                         $conn->commit();
-                        analyze_and_set_background($conn, $id);
                         redirect(story_url($id), 'Die Geschichte ist abgeschlossen.');
                     }
                     foreach ($normalized as $value) {
@@ -167,9 +200,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $conn->execute_query('UPDATE stories SET last_writer=?, status=?, local_next=?,title_pending=? WHERE id=?', [$writer,$complete?'completed':'ongoing',$next,$complete?title_round_needed($conn,$id):0,$id]);
                     $conn->commit();
                     unset($_SESSION['local_ready'][$id]);
-                    if ($complete) {
-                        analyze_and_set_background($conn, $id);
-                    }
+                    // Cover lookup is independent of writing and title submission.
                     redirect(story_url($id), $complete ? 'Dein Zug ist gespeichert. Jetzt beginnt die verdeckte Titelrunde.' : 'Dein Zug ist gespeichert. Jetzt schreibt eine andere Person weiter.');
                 }
             } catch (Throwable $e) {
@@ -215,10 +246,26 @@ page_start($read ? $story['title'] : 'Private Geschichte');
 <?php elseif (story_revealed($story)): ?>
 <?php $full=story_full_text($conn,$id); [$theme,$themeLabel]=story_theme($full); ?>
 <article class="completed-story reading-book theme-<?= escape($theme) ?>" id="reading-book">
-<?php if (!$story['is_private'] && $story['use_pixabay'] && ($image = story_image_source($conn,$id)) !== null): ?>
-<div class="reading-cover"><img class="story-image" src="<?= escape(story_url($id).'&view=image') ?>" alt="" referrerpolicy="no-referrer"><div class="cover-title"><span>Eine gemeinsame Geschichte</span><h2><?= escape($story['title']) ?></h2></div></div>
-<?php if (($source = safe_image_url($image['source_url'])) !== null): ?><p class="hint"><a href="<?= escape($source) ?>" rel="noopener noreferrer">Bildquelle: Pixabay</a></p><?php endif; ?>
+<?php $image=(!$story['is_private'] && $story['use_pixabay'])?story_image_source($conn,$id):null; $canNarrate=narration_allowed($conn,$story); $audioParts=count(story_text_parts($conn,$id)); ?>
+<div class="reading-cover">
+<img class="story-image" id="reading-cover-image" src="<?= escape(story_url($id).'&view=image') ?>" alt="" referrerpolicy="no-referrer" data-fallback="<?= escape(story_url($id).'&view=image&fallback=1') ?>">
+<div class="cover-title"><span>Eine gemeinsame Geschichte</span><h2><?= escape($story['title']) ?></h2></div>
+</div>
+<div class="cover-credit hint" id="cover-credit"><?php if ($image && ($source=safe_image_url($image['source_url']))!==null): ?><a href="<?= escape($source) ?>" rel="noopener noreferrer">Bildquelle: Pixabay</a><?php else: ?><?= $image?'Pixabay-Illustration':'Lokale Themenillustration' ?><?php endif; ?></div>
+<?php if (!$story['is_private'] && $story['use_pixabay'] && !$image && (int)$story['image_attempt_at']<time()-21600 && service_setting('STORY_PIXABAY_KEY')!=='' && function_exists('curl_init')): ?>
+<div id="cover-upgrade" data-url="<?= escape(story_url($id)) ?>" data-csrf="<?= escape($_SESSION['csrf']) ?>" hidden></div>
 <?php endif; ?>
+<div class="reading-player" id="speech-player" data-url="<?= escape(story_url($id)) ?>" data-parts="<?= $audioParts ?>" data-private="<?= $story['is_private']?'1':'0' ?>">
+<input type="hidden" id="speech-csrf" value="<?= escape($_SESSION['csrf']) ?>">
+<button class="round-play" id="speech-start" type="button" aria-label="Mit ElevenLabs vorlesen" disabled><span id="play-symbol" aria-hidden="true">▶</span></button>
+<div class="player-details"><strong>Geschichte anhören</strong><span class="player-provider">ElevenLabs · KI-Erzählstimme</span>
+<p id="speech-status" role="status"><?= !$canNarrate?'Bei privaten Geschichten kann die Verwaltung ElevenLabs ausdrücklich freigeben.':(!speech_enabled()?'API-Schlüssel und Stimme in setup.php hinterlegen.':($audioParts?'Bereit zum Vorlesen':'Noch kein Text zum Vorlesen.')) ?></p>
+<?php if ($canNarrate && speech_enabled() && $audioParts): ?><span id="speech-enabled" hidden></span><?php endif; ?>
+</div>
+<button id="speech-stop" class="secondary stop-play" type="button" hidden>Stopp</button>
+<audio id="speech-audio" controls hidden preload="none"></audio>
+<?php if (!$canNarrate || !speech_enabled()): ?><a class="player-config" href="<?= escape(!$canNarrate?story_url($id,true):'setup.php') ?>">Einrichten →</a><?php endif; ?>
+</div>
 <header class="reading-heading"><p class="eyebrow">Das Finale · <?= escape($themeLabel) ?></p><h2>Die gemeinsame Geschichte</h2><p class="hint"><?= contribution_count($conn,$id) ?> Sätze · <?= max(1,(int)ceil(str_word_count($full)/200)) ?> Min. Lesezeit (ca.)</p></header>
 <div class="reading-text" id="reading-text"><?php $rows=$conn->execute_query('SELECT sentence FROM sentences WHERE story_id=? ORDER BY id',[$id]); $paragraph=[]; while($row=$rows->fetch_assoc()): $paragraph[]=$row['sentence']; if(count($paragraph)>=5): ?><p><?= escape(implode(' ',$paragraph)) ?></p><?php $paragraph=[]; endif; endwhile; if($paragraph): ?><p><?= escape(implode(' ',$paragraph)) ?></p><?php endif; ?></div><div class="reading-end" aria-hidden="true">✦</div>
 </article>
@@ -236,13 +283,7 @@ page_start($read ? $story['title'] : 'Private Geschichte');
 <form method="post" class="suggest-form" action="<?= escape(story_url($id)) ?>"><?php csrf_field(); ?><input type="hidden" name="action" value="suggest"><label for="suggestion">Dein alternativer Titel</label><input id="suggestion" name="suggestion" maxlength="255" required value="<?= escape($own) ?>"><button type="submit">Titelperspektive speichern</button></form>
 <?php endif; ?>
 </section>
-<section class="panel finale-options"><h2>Geschichte hören</h2><p><button type="button" class="secondary" id="browser-speech" data-private="<?= $story['is_private']?'1':'0' ?>" hidden>Mit Gerätestimme vorlesen</button> <button type="button" class="secondary" id="browser-stop" hidden>Stoppen</button></p>
-<p><a href="<?= escape(story_url($id).'&view=text') ?>">Als Textdatei speichern</a> · <a href="https://elevenreader.io/" rel="noopener noreferrer">ElevenReader öffnen</a></p>
-<?php if (narration_allowed($conn,$story) && speech_enabled()): ?>
-<p class="hint">Beim Start wird der öffentliche Geschichtentext zur Sprachsynthese an ElevenLabs übertragen. API-Kontingent kann verbraucht werden.</p>
-<div id="speech-player" data-url="<?= escape(story_url($id)) ?>" data-parts="<?= count(story_text_parts($conn,$id)) ?>"><input type="hidden" id="speech-csrf" value="<?= escape($_SESSION['csrf']) ?>"><button id="speech-start" type="button" hidden>Vorlesen starten</button><button id="speech-stop" class="secondary" type="button" hidden>Stoppen</button><audio id="speech-audio" controls hidden></audio><p id="speech-status" role="status"></p></div>
-<?php endif; ?>
-</section>
+<section class="panel finale-options"><h2>Geschichte mitnehmen</h2><p><a href="<?= escape(story_url($id).'&view=text') ?>">Als Textdatei speichern</a> · <a href="https://elevenreader.io/" rel="noopener noreferrer">In ElevenReader importieren</a></p></section>
 <?php elseif (local_mode($story) && !$state['canSubmit']): ?>
 <section class="panel handoff-panel">
 <p class="eyebrow">Geräteübergabe</p>

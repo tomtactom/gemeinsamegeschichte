@@ -243,34 +243,75 @@ if (adminStatus && finishWarning) {
     update();
 }
 
+
 const player = document.getElementById('speech-player');
-if (player) {
-    const start = document.getElementById('speech-start'), stop = document.getElementById('speech-stop');
-    const audio = document.getElementById('speech-audio'), status = document.getElementById('speech-status');
-    let index = 0, active = false, generation = 0, url = null, controller;
-    const clear = () => { audio.pause(); audio.removeAttribute('src'); audio.load(); if (url) URL.revokeObjectURL(url); url=null; };
-    const reset = () => { generation++; active=false; controller?.abort(); clear(); start.disabled=false; stop.hidden=true; };
-    async function playPart() {
-        const run = generation;
-        if (!active) return;
-        if (index >= Number(player.dataset.parts)) { reset(); status.textContent='Geschichte vollständig vorgelesen.'; return; }
-        status.textContent='Audioabschnitt '+(index+1)+' von '+player.dataset.parts+' wird erstellt …';
-        controller = new AbortController();
-        try {
-            const response = await fetch(player.dataset.url,{method:'POST',credentials:'same-origin',signal:controller.signal,body:new URLSearchParams({action:'speech',csrf:document.getElementById('speech-csrf').value,part:String(index)})});
-            if (!response.ok) throw Error('speech');
-            const blob=await response.blob();
-            if (!active || generation!==run) return;
-            clear(); url=URL.createObjectURL(blob); audio.src=url; audio.hidden=false;
+if (player && document.getElementById('speech-enabled')) {
+    const start=document.getElementById('speech-start'), stop=document.getElementById('speech-stop'), symbol=document.getElementById('play-symbol');
+    const audio=document.getElementById('speech-audio'), status=document.getElementById('speech-status');
+    let index=0, active=false, loading=false, generation=0, url=null, controller, consent='0';
+    const clear=()=>{audio.pause();audio.removeAttribute('src');audio.load();if(url)URL.revokeObjectURL(url);url=null;audio.hidden=true;};
+    const showPlay=()=>{symbol.textContent='▶';start.setAttribute('aria-label','Mit ElevenLabs vorlesen');};
+    const showPause=()=>{symbol.textContent='Ⅱ';start.setAttribute('aria-label','Wiedergabe pausieren');};
+    const reset=()=>{generation++;active=false;loading=false;controller?.abort();clear();start.disabled=false;stop.hidden=true;showPlay();};
+    async function playPart(){
+        const run=generation;
+        if(!active)return;
+        if(index>=Number(player.dataset.parts)){reset();status.textContent='Geschichte vollständig vorgelesen.';return;}
+        loading=true;start.disabled=true;symbol.textContent='…';
+        status.textContent='ElevenLabs erstellt Abschnitt '+(index+1)+' von '+player.dataset.parts+' …';
+        controller=new AbortController();
+        try{
+            const r=await fetch(player.dataset.url,{method:'POST',credentials:'same-origin',signal:controller.signal,body:new URLSearchParams({action:'speech',csrf:document.getElementById('speech-csrf').value,part:String(index),consent})});
+            if(!r.ok){const msg=await r.text();throw Error(msg.length<400?msg:'ElevenLabs-Anfrage fehlgeschlagen (HTTP '+r.status+').');}
+            if(!r.headers.get('Content-Type')?.startsWith('audio/'))throw Error('ElevenLabs hat keine Audiodatei geliefert.');
+            const blob=await r.blob();if(!active||run!==generation)return;
+            clear();url=URL.createObjectURL(blob);audio.src=url;audio.hidden=false;loading=false;start.disabled=false;
             status.textContent='Abschnitt '+(index+1)+' von '+player.dataset.parts;
-            try { await audio.play(); } catch { status.textContent+=' · Wiedergabe im Audioplayer starten.'; }
-        } catch { if (generation===run) { reset(); status.textContent='Sprachdienst momentan nicht verfügbar. Du kannst die Geschichte weiter lesen.'; } }
+            try{await audio.play();}catch{showPlay();status.textContent+=' · Auf Play drücken.';}
+        }catch(e){if(run===generation){reset();status.textContent=e.message||'ElevenLabs momentan nicht verfügbar.';}}
     }
-    start.hidden=false;
-    start.addEventListener('click',()=>{ if(active)return; index=0;active=true;generation++;start.disabled=true;stop.hidden=false;playPart(); });
+    start.disabled=false;
+    start.addEventListener('click',()=>{
+        if(loading)return;
+        if(active){if(audio.paused){audio.play().catch(()=>{status.textContent='Wiedergabe im Audioplayer starten.';});}else audio.pause();return;}
+        if(player.dataset.private==='1'&&!window.confirm('Privaten Geschichtentext jetzt zur Sprachsynthese an ElevenLabs übertragen?'))return;
+        consent=player.dataset.private==='1'?'1':'0';index=0;active=true;generation++;stop.hidden=false;playPart();
+    });
     stop.addEventListener('click',()=>{reset();status.textContent='Wiedergabe beendet.';});
+    audio.addEventListener('play',showPause);audio.addEventListener('pause',()=>{if(!loading)showPlay();});
     audio.addEventListener('ended',()=>{if(active){index++;playPart();}});
+    audio.addEventListener('error',()=>{if(active&&url&&!loading){reset();status.textContent='Die Audiodatei konnte nicht abgespielt werden.';}});
     window.addEventListener('pagehide',reset);
+}
+const cover=document.getElementById('reading-cover-image'), upgrade=document.getElementById('cover-upgrade');
+if(cover){
+    const fallback=()=>{if(!cover.src.endsWith('&fallback=1'))cover.src=cover.dataset.fallback;};
+    cover.addEventListener('error',fallback);
+    if(cover.complete&&!cover.naturalWidth)fallback();
+}
+if(cover&&upgrade){
+    (async()=>{try{
+        const r=await fetch(upgrade.dataset.url,{method:'POST',credentials:'same-origin',body:new URLSearchParams({action:'cover_refresh',csrf:upgrade.dataset.csrf})});
+        if(!r.ok)return;const data=await r.json();if(!data.available)return;
+        const candidate=new Image();candidate.onload=()=>{cover.src=candidate.src;const credit=document.getElementById('cover-credit');credit.textContent='Pixabay-Illustration';if(data.source){const link=document.createElement('a');link.href=data.source;link.rel='noopener noreferrer';link.textContent='Bildquelle: Pixabay';credit.replaceChildren(link);}};
+        candidate.src=upgrade.dataset.url+'&view=image&refresh='+Date.now();
+    }catch{}})();
+}
+const integrations=document.getElementById('integration-tests');
+if(integrations){
+    const audio=document.getElementById('test-audio'),status=document.getElementById('integration-status');let url=null;
+    const buttons=Array.from(integrations.querySelectorAll('[data-integration-test]'));
+    buttons.forEach(button=>button.addEventListener('click',async()=>{
+        buttons.forEach(b=>b.disabled=true);status.textContent='Verbindung wird geprüft …';
+        try{
+            const r=await fetch('setup.php',{method:'POST',credentials:'same-origin',body:new URLSearchParams({csrf:integrations.dataset.csrf,action:button.dataset.integrationTest})});
+            if(!r.ok){const message=await r.text();throw Error(message.length<400?message:'Test fehlgeschlagen (HTTP '+r.status+').');}
+            if(r.headers.get('Content-Type')?.startsWith('audio/')){
+                if(url)URL.revokeObjectURL(url);url=URL.createObjectURL(await r.blob());audio.src=url;audio.hidden=false;status.textContent='ElevenLabs liefert eine Audiodatei.';await audio.play().catch(()=>{});
+            }else status.textContent=await r.text();
+        }catch(e){status.textContent=e.message;}finally{buttons.forEach(b=>b.disabled=false);}
+    }));
+    window.addEventListener('pagehide',()=>{if(url)URL.revokeObjectURL(url);});
 }
 
 const modeOptions = document.querySelectorAll('input[name="play_mode"]');
@@ -289,15 +330,4 @@ if(titleRound){
         if(r.ok&&(await r.json()).status==='completed')location.reload();
     }catch{}finally{checking=false;}},3000);
     window.addEventListener('pageshow',e=>{if(e.persisted)location.reload();});
-}
-const browserSpeech=document.getElementById('browser-speech');
-const browserStop=document.getElementById('browser-stop');
-if(browserSpeech && 'speechSynthesis' in window){
-    browserSpeech.hidden=false;browserSpeech.addEventListener('click',()=>{
-        speechSynthesis.cancel();browserStop.hidden=false;
-        const voice=browserSpeech.dataset.private==='1' ? speechSynthesis.getVoices().find(v=>v.localService&&v.lang.toLowerCase().startsWith('de')) : null;
-        if(browserSpeech.dataset.private==='1'&&!voice){browserStop.hidden=true;window.alert('Auf diesem Gerät ist keine lokale deutsche Stimme verfügbar.');return;}
-        const paragraphs=document.querySelectorAll('#reading-text p');let n=0;
-        const next=()=>{if(n>=paragraphs.length){browserStop.hidden=true;return;}const utterance=new SpeechSynthesisUtterance(paragraphs[n++].textContent);utterance.lang='de-DE';if(voice)utterance.voice=voice;utterance.onend=next;utterance.onerror=()=>{browserStop.hidden=true;};speechSynthesis.speak(utterance);};next();
-    });browserStop.addEventListener('click',()=>{speechSynthesis.cancel();browserStop.hidden=true;});window.addEventListener('pagehide',()=>speechSynthesis.cancel());
 }

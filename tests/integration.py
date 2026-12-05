@@ -212,3 +212,25 @@ path=url.split("/")[-1].replace("admin.php","story.php")
 p,_=request(browser(),path)
 assert 'name="sentence"' in p and 'name="password"' not in p
 print("Passwordless remote writing passed")
+
+# All revealed stories have a local image even without configured Pixabay.
+cover,_=request(browser(),public_story_path+"&view=image")
+assert cover.startswith("<svg ") and cover.endswith("</svg>")
+cover,_=request(shared,link+"&view=image")
+assert cover.startswith("<svg ")
+request(outsider,link.split('&key=')[0]+"&view=image",expected=404)
+view,_=request(browser(),public_story_path)
+assert 'id="reading-cover-image"' in view and 'id="speech-player"' in view
+assert 'browser-speech' not in view and 'ElevenLabs' in view
+assert 'id="speech-enabled"' not in view
+print("Guaranteed cover, integrated ElevenLabs player and no device voice fallback passed")
+
+# No provider calls with no configured key and no premature/private audio leakage.
+reader=browser()
+view,_=request(reader,public_story_path)
+request(reader,public_story_path,{"csrf":token(view),"action":"speech","part":"0"},expected=503)
+private_path=link.split('&key=')[0]
+view,_=request(shared,private_path)
+request(shared,private_path,{"csrf":token(view),"action":"speech","part":"0","consent":"1"},expected=403)
+request(outsider,private_path+"&view=image&fallback=1",expected=404)
+print("Audio configuration and private authorization checks passed")

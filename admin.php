@@ -18,8 +18,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     } elseif ($action === 'refresh_image') {
         if (!authorized($story,'admin') || !story_revealed($story) || $story['is_private'] || !$story['use_pixabay']) fail(403,'Bildsuche nicht verfügbar.');
         rate_limit($conn,'image-retry:'.$id,5,3600);
-        analyze_and_set_background($conn,$id);
-        redirect(story_url($id,true),story_image_source($conn,$id)?'Ein Bild ist verfügbar.':'Kein passendes Bild gefunden. Prüfe den API-Schlüssel im Setup.');
+        analyze_and_set_background($conn,$id,true);
+        redirect(story_url($id,true),story_image_source($conn,$id)?'Ein Pixabay-Bild ist verfügbar.':'Die lokale Illustration bleibt aktiv. Prüfe den Pixabay-Schlüssel im Setup.');
     } elseif ($action === 'reset_device') {
         if (!authorized($story,'admin') || !local_mode($story)) fail(403,'Verwaltungszugang erforderlich.');
         $conn->begin_transaction();
@@ -42,6 +42,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $size = turn_size(input('sentences_per_turn') ?: (string)$story['sentences_per_turn']);
         $finish = isset($_POST['game_rules']) ? input('participant_finish') === '1' : (bool)$story['participant_finish'];
         $pixabay = isset($_POST['game_rules']) ? input('use_pixabay') === '1' : (bool)$story['use_pixabay'];
+        $privateNarration = isset($_POST['game_rules']) ? input('private_narration')==='1' && (bool)$story['is_private'] : (bool)$story['private_narration'];
         if ($size === null || !valid_title($title) || $max === false || !in_array($requested, ['ongoing','locked','completed'], true)) {
             $error = 'Prüfe Titel, Beitragsgrenze und Status.';
         } else {
@@ -56,7 +57,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $status = $story['status'] === 'completed' || $requested === 'completed' || ($max !== null && $count >= $max) ? 'completed' : $requested;
                 $newlyComplete = $status === 'completed' && $story['status'] !== 'completed';
                 $pending=$newlyComplete?title_round_needed($conn,$id):(int)$story['title_pending'];
-                $conn->execute_query('UPDATE stories SET title = ?, max_sentences = ?, status = ?, title_pending=?, sentences_per_turn=?, participant_finish=?, use_pixabay=? WHERE id = ?', [$title, $max, $status, $pending, $size, (int)$finish, (int)$pixabay, $id]);
+                $conn->execute_query('UPDATE stories SET title = ?, max_sentences = ?, status = ?, title_pending=?, sentences_per_turn=?, participant_finish=?, use_pixabay=?, private_narration=? WHERE id = ?', [$title, $max, $status, $pending, $size, (int)$finish, (int)$pixabay, (int)$privateNarration, $id]);
+                if ($story['is_private'] && !$privateNarration) $conn->execute_query('DELETE FROM story_audio WHERE story_id=?',[$id]);
                 $conn->commit();
             } catch (Throwable $e) {
                 $conn->rollback();
@@ -107,6 +109,7 @@ page_start($authorized ? 'Verwaltung: ' . $story['title'] : 'Geschichte verwalte
 <label for="turn-size">Sätze pro Zug</label><input id="turn-size" name="sentences_per_turn" type="number" min="1" max="20" required value="<?= escape($story['sentences_per_turn']) ?>">
 <label class="check"><input type="checkbox" name="participant_finish" value="1" <?= $story['participant_finish'] ? 'checked' : '' ?>> Teilnehmende dürfen die Geschichte mit ihrem Zug abschließen.</label>
 <label class="check"><input type="checkbox" name="use_pixabay" value="1" <?= $story['use_pixabay'] ? 'checked' : '' ?>> Pixabay-Bild anzeigen / suchen (nur öffentliche Geschichten).</label>
+<?php if ($story['is_private']): ?><label class="check"><input type="checkbox" name="private_narration" value="1" <?= $story['private_narration']?'checked':'' ?>> Private Geschichte für ElevenLabs-Vorlesen freigeben. Der Text wird beim ausdrücklich bestätigten Vorlesen an ElevenLabs übertragen.</label><?php endif; ?>
 <label for="status">Status</label>
 <select id="status" name="status">
 <?php foreach (['ongoing','locked','completed'] as $status): ?>

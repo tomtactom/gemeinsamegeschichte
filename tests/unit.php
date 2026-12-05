@@ -65,3 +65,12 @@ check(story_phase(['status'=>'completed','title_pending'=>1])==='titles','Hidden
 check(!story_revealed(['status'=>'completed','title_pending'=>1]),'Reveal gate');
 check(story_theme('Im Wald zwischen Bäumen lag Moos.')[0]==='forest','Forest theme');
 check(story_theme('Das Schiff segelte über das Meer.')[0]==='ocean','Ocean theme');
+
+foreach(['paper','forest','ocean','night','city','space','journey','warm','magic'] as $theme){
+    $svg=story_cover_svg($theme,42);
+    check(str_starts_with($svg,'<svg xmlns="http://www.w3.org/2000/svg"') && str_ends_with($svg,'</svg>') && !str_contains($svg,'<script'),'Safe fallback SVG '.$theme);
+}
+check(story_cover_svg('forest',42)!==story_cover_svg('ocean',42),'Distinct themes');
+check(audio_cache_key('voice-a','Text.')!==audio_cache_key('voice-b','Text.'),'Voice cache isolation');
+check(audio_cache_key('voice-a','Text.')!==audio_cache_key('voice-a','Other.'),'Text cache isolation');
+check(str_contains(eleven_error(401),'API-Schlüssel'),'Meaningful service diagnostic');
