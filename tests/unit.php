@@ -60,3 +60,8 @@ check(!can_read($open), 'Private link requires secret');
 $_GET['key']=$open['access_key']; accept_story_link($open);
 check(can_read($open) && can_write($open), 'Secret link permits access');
 unset($_GET['key']);
+
+check(story_phase(['status'=>'completed','title_pending'=>1])==='titles','Hidden title phase');
+check(!story_revealed(['status'=>'completed','title_pending'=>1]),'Reveal gate');
+check(story_theme('Im Wald zwischen Bäumen lag Moos.')[0]==='forest','Forest theme');
+check(story_theme('Das Schiff segelte über das Meer.')[0]==='ocean','Ocean theme');

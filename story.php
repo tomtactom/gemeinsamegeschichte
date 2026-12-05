@@ -16,13 +16,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET' && ($_GET['view'] ?? '') === 'state') {
     exit;
 }
 if ($_SERVER['REQUEST_METHOD'] === 'GET' && ($_GET['view'] ?? '') === 'image') {
-    if ($story['is_private'] || !$story['use_pixabay'] || $story['status'] !== 'completed') fail(404,'Bild nicht verfügbar.');
+    if ($story['is_private'] || !$story['use_pixabay'] || !story_revealed($story)) fail(404,'Bild nicht verfügbar.');
     $image = $conn->execute_query('SELECT mime,image FROM story_images WHERE story_id=?',[$id])->fetch_assoc();
     if (!$image || !in_array($image['mime'],['image/jpeg','image/png','image/webp'],true)) fail(404,'Bild nicht verfügbar.');
     header('Content-Type: '.$image['mime']); echo $image['image']; exit;
 }
 if ($_SERVER['REQUEST_METHOD'] === 'GET' && ($_GET['view'] ?? '') === 'text') {
-    if (!can_read($story) || $story['status'] !== 'completed') fail(403,'Geschichte noch nicht verfügbar.');
+    if (!can_read($story) || !story_revealed($story)) fail(403,'Geschichte noch nicht verfügbar.');
     header('Content-Type: text/plain; charset=UTF-8');
     header('Content-Disposition: attachment; filename="geschichte-'.$id.'.txt"');
     echo $story['title']."\n\n".implode("\n",story_text_parts($conn,$id)); exit;
@@ -30,7 +30,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET' && ($_GET['view'] ?? '') === 'text') {
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $action = input('action');
     if ($action === 'speech') {
-        if ($story['status'] !== 'completed' || $story['is_private'] || !can_write($story) || (no_participation_password($story) && !authorized($story,'admin') && !local_device_matches($story)) || !speech_enabled()) fail(403,'Vorlesen nicht verfügbar.');
+        if (!narration_allowed($conn,$story) || !speech_enabled()) fail(403,'Vorlesen nicht verfügbar.');
         $part = filter_var(input('part'), FILTER_VALIDATE_INT, ['options'=>['min_range'=>0]]);
         $parts = story_text_parts($conn,$id);
         if ($part === false || !isset($parts[$part])) fail(400,'Ungültiger Audioabschnitt.');
@@ -70,21 +70,48 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $_SESSION['local_ready'][$id]=(int)($last['id'] ?? 0);
         } catch(Throwable $e) { $conn->rollback(); throw $e; }
         redirect(story_url($id));
+    } elseif ($action === 'title_ready') {
+        if (story_phase($story)!=='titles' || !can_write($story) || !local_device_matches($story)) fail(403,'Titelrunde nicht verfügbar.');
+        $seat=pending_local_title($conn,$story);
+        if ($seat===null) fail(409,'Kein Titel ausstehend.');
+        $_SESSION['title_ready'][$id]=$seat;
+        redirect(story_url($id));
     } elseif ($action === 'suggest') {
-        $suggestWriter=writer_key();
-        if (local_mode($story)) {
-            $seat=filter_var(input('seat'),FILTER_VALIDATE_INT,['options'=>['min_range'=>1,'max_range'=>(int)$story['local_count']]]);
-            if ($seat===false || !local_device_matches($story)) fail(403,'Gemeinsames Gerät erforderlich.');
-            $suggestWriter=local_seat_writer($story,$seat);
-        }
-        if (!can_write($story) || $story['status'] !== 'completed' || !has_written($conn,$id,$suggestWriter)) fail(403,'Nur Mitwirkende können Titel vorschlagen.');
-        rate_limit($conn, 'suggest:' . $id, 30);
-        $suggestion = trim(input('suggestion'));
-        if (!valid_title($suggestion)) { $error='Gib einen Titel mit 1 bis 255 Zeichen ein.'; }
-        else {
-            $conn->execute_query('INSERT INTO title_suggestions (story_id,writer,title) VALUES (?,?,?) ON DUPLICATE KEY UPDATE title=VALUES(title)', [$id,$suggestWriter,$suggestion]);
-            redirect(story_url($id),'Deine Titelperspektive wurde gespeichert.');
-        }
+        rate_limit($conn,'suggest:'.$id,30);
+        $suggestion=trim(input('suggestion'));
+        $conn->begin_transaction();
+        $revealed=false;
+        try {
+            $locked=find_story($conn,$id,true);
+            $phase=story_phase($locked);
+            if (!can_write($locked) || !in_array($phase,['titles','completed'],true)) { $conn->rollback(); fail(403,'Titelrunde nicht verfügbar.'); }
+            $suggestWriter=writer_key();
+            if (local_mode($locked)) {
+                $seat=filter_var(input('seat'),FILTER_VALIDATE_INT,['options'=>['min_range'=>1,'max_range'=>(int)$locked['local_count']]]);
+                if ($seat===false || !local_device_matches($locked) || ($phase==='titles' && (pending_local_title($conn,$locked)!==$seat || ($_SESSION['title_ready'][$id] ?? null)!==$seat))) {
+                    $conn->rollback(); fail(403,'Bestätige die Übergabe an die richtige Person.');
+                }
+                $suggestWriter=local_seat_writer($locked,$seat);
+            }
+            if (!has_written($conn,$id,$suggestWriter)) { $conn->rollback(); fail(403,'Nur Mitwirkende können Titel vorschlagen.'); }
+            if (!valid_title($suggestion)) {
+                $conn->rollback(); http_response_code(422); $error='Gib einen Titel mit 1 bis 255 Zeichen ein.';
+            } else {
+                if ($phase==='titles') {
+                    $conn->execute_query('INSERT IGNORE INTO title_suggestions(story_id,writer,title) VALUES (?,?,?)',[$id,$suggestWriter,$suggestion]);
+                    if (!title_round_needed($conn,$id)) {
+                        $conn->execute_query('UPDATE stories SET title_pending=0 WHERE id=?',[$id]);
+                        $revealed=true;
+                    }
+                } else {
+                    $conn->execute_query('INSERT IGNORE INTO title_suggestions(story_id,writer,title) VALUES (?,?,?)',[$id,$suggestWriter,$suggestion]);
+                }
+                $conn->commit();
+                unset($_SESSION['title_ready'][$id]);
+                if ($revealed) analyze_and_set_background($conn,$id);
+                redirect(story_url($id),$revealed?'Alle Titel sind da. Eure Geschichte ist bereit!':'Dein Titel wurde gespeichert.');
+            }
+        } catch(Throwable $e) { $conn->rollback(); throw $e; }
     } elseif ($action === 'add') {
         if (!can_write($story)) {
             fail(403, 'Teilnahme-Passwort erforderlich.');
@@ -125,7 +152,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $count = contribution_count($conn, $id);
                     $max = $locked['max_sentences'];
                     if ($max !== null && $count >= (int)$max) {
-                        $conn->execute_query("UPDATE stories SET status = 'completed' WHERE id = ?", [$id]);
+                        $conn->execute_query("UPDATE stories SET status = 'completed',title_pending=? WHERE id = ?", [title_round_needed($conn,$id),$id]);
                         $conn->commit();
                         analyze_and_set_background($conn, $id);
                         redirect(story_url($id), 'Die Geschichte ist abgeschlossen.');
@@ -137,13 +164,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $conn->execute_query('INSERT IGNORE INTO story_writers (story_id,writer) VALUES (?,?)', [$id,$writer]);
                     $complete = $finish || ($max !== null && $count + $size >= (int)$max);
                     $next=local_mode($locked) ? ((int)$locked['local_next'] % (int)$locked['local_count'])+1 : 1;
-                    $conn->execute_query('UPDATE stories SET last_writer=?, status=?, local_next=? WHERE id=?', [$writer,$complete?'completed':'ongoing',$next,$id]);
+                    $conn->execute_query('UPDATE stories SET last_writer=?, status=?, local_next=?,title_pending=? WHERE id=?', [$writer,$complete?'completed':'ongoing',$next,$complete?title_round_needed($conn,$id):0,$id]);
                     $conn->commit();
                     unset($_SESSION['local_ready'][$id]);
                     if ($complete) {
                         analyze_and_set_background($conn, $id);
                     }
-                    redirect(story_url($id), $complete ? 'Dein Zug ist gespeichert. Die Geschichte ist abgeschlossen.' : 'Dein Zug ist gespeichert. Jetzt schreibt eine andere Person weiter.');
+                    redirect(story_url($id), $complete ? 'Dein Zug ist gespeichert. Jetzt beginnt die verdeckte Titelrunde.' : 'Dein Zug ist gespeichert. Jetzt schreibt eine andere Person weiter.');
                 }
             } catch (Throwable $e) {
                 $conn->rollback();
@@ -164,35 +191,54 @@ page_start($read ? $story['title'] : 'Private Geschichte');
 <div class="page-intro story-intro"><p class="eyebrow">Gemeinsames Schreiben</p><h1 id="story-title"><?= escape($read ? $story['title'] : 'Private Geschichte') ?></h1></div>
 <?php error_notice($error); ?>
 <?php if ($read): ?>
-<p class="story-badge" id="story-status" data-status="<?= escape($story['status']) ?>"><?= escape(status_label($story['status'])) ?></p>
+<p class="story-badge" id="story-status" data-status="<?= escape(story_phase($story)) ?>"><?= escape(status_label(story_phase($story))) ?></p>
 <p class="hint"><?= local_mode($story) ? 'An einem Gerät · '.(int)$story['local_count'].' Personen' : 'An mehreren Geräten' ?></p>
-<?php if ($story['status'] === 'completed'): ?>
-<article class="completed-story">
+<?php if (story_phase($story)==='titles'): ?>
+<?php [$total,$submitted]=title_round_counts($conn,$id); ?>
+<section class="panel title-round" id="title-round" data-state-url="<?= escape(story_url($id).'&view=state') ?>">
+<p class="eyebrow">Vor der Auflösung</p><h2>Welche Geschichte ist in deinem Kopf entstanden?</h2>
+<p>Gib deiner Vorstellung einen eigenen Titel. Die Geschichte und alle anderen Titel bleiben bis zum Ende dieser Runde verborgen.</p>
+<p class="round-count"><?= $submitted ?> von <?= $total ?> Titeln abgegeben</p>
+<?php if ($write && local_mode($story) && $story['local_device']===null): ?>
+<form method="post" action="<?= escape(story_url($id)) ?>"><?php csrf_field(); ?><button name="action" value="ready">Gemeinsames Gerät verbinden</button></form>
+<?php elseif ($write && local_device_matches($story) && ($seat=pending_local_title($conn,$story))!==null): ?>
+<?php if (($_SESSION['title_ready'][$id] ?? null)!==$seat): ?>
+<div class="handoff-panel"><h3>Person <?= $seat ?> ist an der Reihe.</h3><p>Reicht das Gerät weiter.</p><form method="post" action="<?= escape(story_url($id)) ?>"><?php csrf_field(); ?><button name="action" value="title_ready">Ich bin Person <?= $seat ?> · Titel eingeben</button></form></div>
+<?php else: ?>
+<form method="post" class="suggest-form" action="<?= escape(story_url($id)) ?>"><?php csrf_field(); ?><input type="hidden" name="action" value="suggest"><input type="hidden" name="seat" value="<?= $seat ?>"><label for="suggestion">Person <?= $seat ?> · Dein Titel</label><input id="suggestion" name="suggestion" maxlength="255" required autocomplete="off"><button type="submit">Titel verdeckt abgeben →</button></form>
+<?php endif; ?>
+<?php elseif ($write && !local_mode($story) && has_written($conn,$id) && !$conn->execute_query('SELECT 1 FROM title_suggestions WHERE story_id=? AND writer=?',[$id,writer_key()])->fetch_row()): ?>
+<form method="post" class="suggest-form" action="<?= escape(story_url($id)) ?>"><?php csrf_field(); ?><input type="hidden" name="action" value="suggest"><label for="suggestion">Dein Titel</label><input id="suggestion" name="suggestion" maxlength="255" required autocomplete="off"><button type="submit">Titel verdeckt abgeben →</button></form>
+<?php else: ?><p class="hint">Die anderen Mitwirkenden geben noch ihre Titel ab.</p><?php endif; ?>
+<p><a href="<?= escape(story_url($id)) ?>">Status aktualisieren</a></p>
+</section>
+<?php elseif (story_revealed($story)): ?>
+<?php $full=story_full_text($conn,$id); [$theme,$themeLabel]=story_theme($full); ?>
+<article class="completed-story reading-book theme-<?= escape($theme) ?>" id="reading-book">
 <?php if (!$story['is_private'] && $story['use_pixabay'] && ($image = story_image_source($conn,$id)) !== null): ?>
-<img class="story-image" src="<?= escape(story_url($id).'&view=image') ?>" alt="" referrerpolicy="no-referrer">
+<div class="reading-cover"><img class="story-image" src="<?= escape(story_url($id).'&view=image') ?>" alt="" referrerpolicy="no-referrer"><div class="cover-title"><span>Eine gemeinsame Geschichte</span><h2><?= escape($story['title']) ?></h2></div></div>
 <?php if (($source = safe_image_url($image['source_url'])) !== null): ?><p class="hint"><a href="<?= escape($source) ?>" rel="noopener noreferrer">Bildquelle: Pixabay</a></p><?php endif; ?>
 <?php endif; ?>
-<p class="eyebrow">Das Finale</p><h2>Die gemeinsame Geschichte</h2><p class="hint">Viele einzelne Ideen. Ein gemeinsamer Text.</p>
-<?php $rows = $conn->execute_query('SELECT sentence FROM sentences WHERE story_id = ? ORDER BY id ASC', [$id]); ?>
-<p><?php while ($row = $rows->fetch_assoc()): ?><?= escape($row['sentence']) ?> <?php endwhile; ?></p>
+<header class="reading-heading"><p class="eyebrow">Das Finale · <?= escape($themeLabel) ?></p><h2>Die gemeinsame Geschichte</h2><p class="hint"><?= contribution_count($conn,$id) ?> Sätze · <?= max(1,(int)ceil(str_word_count($full)/200)) ?> Min. Lesezeit (ca.)</p></header>
+<div class="reading-text" id="reading-text"><?php $rows=$conn->execute_query('SELECT sentence FROM sentences WHERE story_id=? ORDER BY id',[$id]); $paragraph=[]; while($row=$rows->fetch_assoc()): $paragraph[]=$row['sentence']; if(count($paragraph)>=5): ?><p><?= escape(implode(' ',$paragraph)) ?></p><?php $paragraph=[]; endif; endwhile; if($paragraph): ?><p><?= escape(implode(' ',$paragraph)) ?></p><?php endif; ?></div><div class="reading-end" aria-hidden="true">✦</div>
 </article>
 <section class="panel finale-options">
 <h2>Eine Geschichte, viele Perspektiven</h2><p class="hint">Der ursprüngliche Titel bleibt erhalten. Mitwirkende können ihre eigene Interpretation ergänzen.</p>
 <?php $titles = $conn->execute_query('SELECT title,writer FROM title_suggestions WHERE story_id=? ORDER BY title',[$id]); $own=''; $byWriter=[]; ?>
 <div class="title-suggestions"><?php while ($entry=$titles->fetch_assoc()): $byWriter[$entry['writer']]=$entry['title']; if ($entry['writer']===writer_key()) $own=$entry['title']; ?><p><?= escape($entry['title']) ?></p><?php endwhile; ?></div>
 <?php if ($write && local_mode($story) && local_device_matches($story)): ?>
-<div class="local-titles"><?php for($seat=1;$seat<=(int)$story['local_count'];$seat++): $seatWriter=local_seat_writer($story,$seat); if (!has_written($conn,$id,$seatWriter)) continue; ?>
+<div class="local-titles"><?php for($seat=1;$seat<=(int)$story['local_count'];$seat++): $seatWriter=local_seat_writer($story,$seat); if (!has_written($conn,$id,$seatWriter) || isset($byWriter[$seatWriter])) continue; ?>
 <form method="post" class="suggest-form" action="<?= escape(story_url($id)) ?>"><?php csrf_field(); ?><input type="hidden" name="action" value="suggest"><input type="hidden" name="seat" value="<?= $seat ?>"><label for="suggestion-<?= $seat ?>">Person <?= $seat ?> · eigener Titel</label><input id="suggestion-<?= $seat ?>" name="suggestion" maxlength="255" required value="<?= escape($byWriter[$seatWriter] ?? '') ?>"><button type="submit">Titel speichern</button></form>
 <?php endfor; ?></div>
 <?php elseif ($write && local_mode($story) && $story['local_device']===null): ?>
 <form method="post" action="<?= escape(story_url($id)) ?>"><?php csrf_field(); ?><button name="action" value="ready" type="submit">Gemeinsames Gerät für Titelperspektiven verbinden</button></form>
-<?php elseif ($write && !local_mode($story) && has_written($conn,$id)): ?>
+<?php elseif ($write && !local_mode($story) && has_written($conn,$id) && $own===''): ?>
 <form method="post" class="suggest-form" action="<?= escape(story_url($id)) ?>"><?php csrf_field(); ?><input type="hidden" name="action" value="suggest"><label for="suggestion">Dein alternativer Titel</label><input id="suggestion" name="suggestion" maxlength="255" required value="<?= escape($own) ?>"><button type="submit">Titelperspektive speichern</button></form>
 <?php endif; ?>
 </section>
-<section class="panel finale-options"><h2>Geschichte hören</h2>
+<section class="panel finale-options"><h2>Geschichte hören</h2><p><button type="button" class="secondary" id="browser-speech" data-private="<?= $story['is_private']?'1':'0' ?>" hidden>Mit Gerätestimme vorlesen</button> <button type="button" class="secondary" id="browser-stop" hidden>Stoppen</button></p>
 <p><a href="<?= escape(story_url($id).'&view=text') ?>">Als Textdatei speichern</a> · <a href="https://elevenreader.io/" rel="noopener noreferrer">ElevenReader öffnen</a></p>
-<?php if (!$story['is_private'] && $write && (!no_participation_password($story) || authorized($story,'admin') || local_device_matches($story)) && speech_enabled()): ?>
+<?php if (narration_allowed($conn,$story) && speech_enabled()): ?>
 <p class="hint">Beim Start wird der öffentliche Geschichtentext zur Sprachsynthese an ElevenLabs übertragen. API-Kontingent kann verbraucht werden.</p>
 <div id="speech-player" data-url="<?= escape(story_url($id)) ?>" data-parts="<?= count(story_text_parts($conn,$id)) ?>"><input type="hidden" id="speech-csrf" value="<?= escape($_SESSION['csrf']) ?>"><button id="speech-start" type="button" hidden>Vorlesen starten</button><button id="speech-stop" class="secondary" type="button" hidden>Stoppen</button><audio id="speech-audio" controls hidden></audio><p id="speech-status" role="status"></p></div>
 <?php endif; ?>
@@ -230,7 +276,7 @@ page_start($read ? $story['title'] : 'Private Geschichte');
 <p id="<?= $name ?>-feedback" class="hint sentence-feedback"></p>
 <?php endfor; ?>
 <p id="sentence-help" class="hint">Beende jeden Satz mit einem Punkt. Satzzeichen innerhalb wörtlicher Rede zählen nicht als Satzende. Beispiel: „Kommst du mit?“, fragte sie.</p>
-<?php if ($story['participant_finish']): ?><label class="check finish-choice"><input type="checkbox" name="finish" value="1" <?= $finish?'checked':'' ?>> Mit diesem Zug die Geschichte abschließen und vollständig zeigen.</label><?php endif; ?>
+<?php if ($story['participant_finish']): ?><label class="check finish-choice"><input type="checkbox" name="finish" value="1" <?= $finish?'checked':'' ?>> Mit diesem Zug das Schreiben beenden und die Titelrunde starten.</label><?php endif; ?>
 <button type="submit" id="turn-submit"><?= $size ?> <?= $size===1?'Satz':'Sätze' ?> weitergeben <span aria-hidden="true">→</span></button>
 </fieldset>
 <p id="turn-conflict" class="notice" hidden>Ein neuer Satz ist angekommen. Dein Entwurf bleibt erhalten. Lies den Hinweis und prüfe, ob deine Sätze noch passen.</p>

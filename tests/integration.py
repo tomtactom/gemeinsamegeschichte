@@ -73,6 +73,9 @@ request(guest, story_path, {"csrf": token(guest_page), "action":"add", "version"
                            "sentence":"Erster. Dritter.", "sentence2":"Zweiter Beitrag."}, expected=422)
 guest_page, _ = post(guest, story_path, guest_page, action="add", version=version(guest_page),
                      sentence="Erster Beitrag.", sentence2="Zweiter Beitrag.")
+assert "Die gemeinsame Geschichte" not in guest_page and "Erster Beitrag." not in guest_page
+request(guest,story_path+"&view=text",expected=403)
+guest_page,_=post(guest,story_path,guest_page,action="suggest",suggestion="Verdeckter Titel")
 assert "Die gemeinsame Geschichte" in guest_page
 assert "Erster Beitrag." in guest_page and "Zweiter Beitrag." in guest_page
 anonymous = browser()
@@ -139,7 +142,14 @@ assert "Versteckter dritter Satz." not in lose_page and "Vierter Satz." in lose_
 win_page, _ = request(winner, public_story_path)
 win_page, _ = post(winner, public_story_path, win_page, action="add", version=version(win_page),
                     sentence="Fünfter Satz.", sentence2="Sechster Satz.")
-assert "Die gemeinsame Geschichte" in win_page
+assert "Die gemeinsame Geschichte" not in win_page
+win_page,_=post(winner,public_story_path,win_page,action="suggest",suggestion="Titel A geheim")
+assert "Die gemeinsame Geschichte" not in win_page and "Titel A geheim" not in win_page
+lose_page,_=request(loser,public_story_path)
+assert "Titel A geheim" not in lose_page
+lose_page,_=post(loser,public_story_path,lose_page,action="suggest",suggestion="Titel B geheim")
+win_page,_=request(winner,public_story_path)
+assert "Die gemeinsame Geschichte" in win_page and "Titel A geheim" in win_page and "Titel B geheim" in win_page
 assert "Versteckter dritter Satz." in win_page and "Sechster Satz." in win_page
 assert ("Paralleler Beitrag A." in win_page) != ("Paralleler Beitrag B." in win_page)
 print("Concurrent two-sentence turns and hidden history checks passed")
@@ -155,9 +165,9 @@ p, _ = post(writer,path,p,action="login",password=PART)
 assert 'name="sentence3"' in p
 request(writer,path,{"csrf":token(p),"action":"add","version":version(p),"sentence":"Eins.","sentence2":"Zwei."},expected=422)
 p,_=post(writer,path,p,action="add",version=version(p),sentence="„Kommst du mit?“, fragte sie.",sentence2="Er nickte.",sentence3="Sie gingen.",finish="1")
-assert "Die gemeinsame Geschichte" in p
+assert "Die gemeinsame Geschichte" not in p
 p,_=post(writer,path,p,action="suggest",suggestion="Ein gemeinsamer Weg")
-assert "Ein gemeinsamer Weg" in p
+assert "Ein gemeinsamer Weg" in p and "Die gemeinsame Geschichte" in p
 other=browser()
 q,_=request(other,path)
 # No contributor rights for anonymous users, even with a valid CSRF from another page.
@@ -185,9 +195,14 @@ assert state["handoff"] and state["last"] is None
 q,_=post(shared,path,q,action="ready")
 assert "Erster geheimer Satz." in q
 q,_=post(shared,path,q,action="add",version=version(q),sentence="Zweiter Satz.",finish="1")
-assert "Die gemeinsame Geschichte" in q and 'name="seat" value="1"' in q and 'name="seat" value="2"' in q
+assert "Die gemeinsame Geschichte" not in q and "Erster geheimer Satz." not in q
+q,_=post(shared,path,q,action="title_ready")
+assert 'name="seat" value="1"' in q
 q,_=post(shared,path,q,action="suggest",seat="1",suggestion="Erste Perspektive")
+assert "Erste Perspektive" not in q and "Person 2" in q
+q,_=post(shared,path,q,action="title_ready")
 q,_=post(shared,path,q,action="suggest",seat="2",suggestion="Zweite Perspektive")
+assert "Die gemeinsame Geschichte" in q
 assert "Erste Perspektive" in q and "Zweite Perspektive" in q
 print("Shared device handoff, private secret link and per-seat titles passed")
 

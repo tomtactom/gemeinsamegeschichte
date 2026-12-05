@@ -84,7 +84,7 @@ if (live) {
             return;
         }
         // Keep successful form controls enabled until the browser serializes them.
-        if (form.elements.finish?.checked && !window.confirm('Geschichte jetzt endgültig abschließen und alle Sätze anzeigen?')) {
+        if (form.elements.finish?.checked && !window.confirm('Schreiben endgültig beenden und die verdeckte Titelrunde starten?')) {
             event.preventDefault(); return;
         }
         sending = true;
@@ -114,7 +114,7 @@ if (live) {
             if (!response.ok) throw new Error('state');
             const state = await response.json();
             if (sending) return;
-            if (isLocal && (state.handoff || state.version !== currentVersion || state.status === 'completed')) {
+            if (state.status === 'titles' || (isLocal && (state.handoff || state.version !== currentVersion || state.status === 'completed'))) {
                 last.textContent = '';
                 if (form) { inputs.forEach(input=>{input.value='';}); fields.disabled=true; form.hidden=true; }
                 location.reload(); return;
@@ -280,3 +280,24 @@ if (localCountField && modeOptions.length) {
     modeOptions.forEach(input=>input.addEventListener('change',updateMode)); updateMode();
 }
 document.querySelectorAll('[data-confirm]').forEach(button=>button.addEventListener('click',event=>{if(!window.confirm(button.dataset.confirm))event.preventDefault();}));
+
+const titleRound=document.getElementById('title-round');
+if(titleRound){
+    let checking=false;
+    setInterval(async()=>{if(checking||document.hidden)return;checking=true;try{
+        const r=await fetch(titleRound.dataset.stateUrl,{cache:'no-store',credentials:'same-origin',signal:AbortSignal.timeout(8000)});
+        if(r.ok&&(await r.json()).status==='completed')location.reload();
+    }catch{}finally{checking=false;}},3000);
+    window.addEventListener('pageshow',e=>{if(e.persisted)location.reload();});
+}
+const browserSpeech=document.getElementById('browser-speech');
+const browserStop=document.getElementById('browser-stop');
+if(browserSpeech && 'speechSynthesis' in window){
+    browserSpeech.hidden=false;browserSpeech.addEventListener('click',()=>{
+        speechSynthesis.cancel();browserStop.hidden=false;
+        const voice=browserSpeech.dataset.private==='1' ? speechSynthesis.getVoices().find(v=>v.localService&&v.lang.toLowerCase().startsWith('de')) : null;
+        if(browserSpeech.dataset.private==='1'&&!voice){browserStop.hidden=true;window.alert('Auf diesem Gerät ist keine lokale deutsche Stimme verfügbar.');return;}
+        const paragraphs=document.querySelectorAll('#reading-text p');let n=0;
+        const next=()=>{if(n>=paragraphs.length){browserStop.hidden=true;return;}const utterance=new SpeechSynthesisUtterance(paragraphs[n++].textContent);utterance.lang='de-DE';if(voice)utterance.voice=voice;utterance.onend=next;utterance.onerror=()=>{browserStop.hidden=true;};speechSynthesis.speak(utterance);};next();
+    });browserStop.addEventListener('click',()=>{speechSynthesis.cancel();browserStop.hidden=true;});window.addEventListener('pagehide',()=>speechSynthesis.cancel());
+}

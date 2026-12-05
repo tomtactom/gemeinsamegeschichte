@@ -19,13 +19,48 @@ try {
 }
 $installed = $configured || $configError || $external;
 $fields = ['host'=>'localhost','port'=>'3306','name'=>'','user'=>''];
+$serviceReady=false;
+if ($installed && !$configError && $runtime) {
+    try { $conn=connect_database(); ensure_schema($conn); $serviceReady=true; } catch(Throwable $e) { $serviceReady=false; }
+}
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $action = input('action');
-    if ($installed || !$runtime || $dir === null || !is_writable($dir)) {
+    if ($installed && $serviceReady && in_array($action,['service_login','service_logout','service_save'],true)) {
+        if ($action==='service_login') {
+            rate_limit($conn,'site-setup-login',8);
+            $secret=setup_secret();
+            if ($secret==='' || !hash_equals($secret,input('setup_password'))) { http_response_code(403); $error='Setup-Zugang nicht korrekt.'; }
+            else {
+                session_regenerate_id(true);
+                $_SESSION['setup_service_grant']=['expires'=>time()+1800,'proof'=>hash('sha256',$secret)];
+                redirect('setup.php','Integrationen können jetzt verwaltet werden.');
+            }
+        } elseif ($action==='service_logout') {
+            unset($_SESSION['setup_service_grant']);
+            redirect('setup.php');
+        } else {
+            if (!setup_service_authorized()) fail(403,'Setup-Anmeldung erforderlich.');
+            $updates=[];
+            foreach (['STORY_PIXABAY_KEY'=>'pixabay','STORY_ELEVENLABS_KEY'=>'elevenlabs','STORY_ELEVENLABS_VOICE'=>'elevenvoice'] as $name=>$field) {
+                if (getenv($name)!==false && getenv($name)!=='') continue;
+                $value=trim(input($field));
+                if (input('remove_'.$field)==='1' && $name!=='STORY_ELEVENLABS_VOICE') { $updates[$name]=''; continue; }
+                if ($value==='') continue;
+                if (strlen($value)>512 || preg_match('/[\r\n]/',$value) || ($field==='elevenvoice' && !preg_match('/^[a-zA-Z0-9_-]{1,80}$/D',$value))) { fail(422,'Ungültige API-Angabe.'); }
+                $updates[$name]=$value;
+            }
+            $conn->begin_transaction();
+            try {
+                foreach($updates as $name=>$value) $conn->execute_query('INSERT INTO service_settings(name,value) VALUES (?,?) ON DUPLICATE KEY UPDATE value=VALUES(value)',[$name,$value]);
+                $conn->commit();
+            } catch(Throwable $e) { $conn->rollback(); throw $e; }
+            redirect('setup.php','API-Einstellungen gespeichert. Die Datenbankkonfiguration bleibt unverändert.');
+        }
+    } elseif ($installed || !$runtime || $dir === null || !is_writable($dir)) {
         fail(403, 'Die Einrichtung ist gesperrt oder die Voraussetzungen sind nicht erfüllt.');
     }
-    if ($action === 'install') {
+    elseif ($action === 'install') {
         foreach ($fields as $key => $default) {
             $fields[$key] = trim(input($key));
         }
@@ -109,6 +144,24 @@ page_start('Einrichtungsassistent');
 <button type="submit">Verbindung prüfen und installieren</button>
 <p class="hint">Die Zugangsdaten werden in einer geschützten PHP-Konfiguration auf dem Server gespeichert, nicht in Git und nicht im Browser.</p>
 </form>
+<?php endif; ?>
+<?php if ($installed && $serviceReady): ?>
+<section class="panel"><h2>Integrationen &amp; Updates</h2>
+<?php if (setup_service_authorized()): ?>
+<p>API-Schlüssel ergänzen, austauschen oder deaktivieren. Die bestehenden Schlüssel werden nicht angezeigt. Leere Eingaben behalten die bisherigen Werte.</p>
+<form method="post" class="suggest-form" action="setup.php"><?php csrf_field(); ?><input type="hidden" name="action" value="service_save">
+<?php foreach (['STORY_PIXABAY_KEY'=>['pixabay','Pixabay'],'STORY_ELEVENLABS_KEY'=>['elevenlabs','ElevenLabs']] as $name=>[$field,$label]): $envLocked=getenv($name)!==false && getenv($name)!==''; ?>
+<label for="integration-<?= $field ?>"><?= $label ?> API-Schlüssel · <?= service_setting($name)!==''?'Hinterlegt':'Nicht hinterlegt' ?></label>
+<input id="integration-<?= $field ?>" name="<?= $field ?>" type="password" maxlength="512" autocomplete="off" <?= $envLocked?'disabled':'' ?>>
+<?php if ($envLocked): ?><p class="hint">Durch Serverumgebung vorgegeben.</p><?php else: ?><label class="check"><input type="checkbox" name="remove_<?= $field ?>" value="1"> Integration deaktivieren</label><?php endif; ?>
+<?php endforeach; ?>
+<label for="integration-voice">ElevenLabs Voice-ID</label><input id="integration-voice" name="elevenvoice" maxlength="80" placeholder="<?= escape(service_setting('STORY_ELEVENLABS_VOICE','JBFqnCBsd6RMkjVDRZzb')) ?>">
+<p class="hint">Die Schlüssel werden serverseitig in der Datenbank gespeichert. Kein automatischer Versand privater Geschichten. API-Kontingente können verbraucht werden.</p><button type="submit">Integrationen speichern</button></form>
+<form method="post" action="setup.php"><?php csrf_field(); ?><button name="action" value="service_logout" type="submit" class="secondary">Setup abmelden</button></form>
+<?php else: ?><p>Die Erstinstallation bleibt gesperrt. Melde dich mit dem Setup-Passwort (STORY_SETUP_PASSWORD, falls konfiguriert; sonst dem Datenbankpasswort) an.</p>
+<form method="post" class="suggest-form" action="setup.php"><?php csrf_field(); ?><input type="hidden" name="action" value="service_login"><label for="setup-password">Setup-Passwort</label><input id="setup-password" type="password" name="setup_password" required autocomplete="current-password"><button type="submit">Integrationen verwalten</button></form>
+<?php endif; ?>
+</section>
 <?php endif; ?>
 </div>
 <?php page_end(); ?>

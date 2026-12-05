@@ -7,6 +7,7 @@ CREATE TABLE IF NOT EXISTS stories (
     is_private BOOLEAN NOT NULL DEFAULT FALSE,
     status ENUM('ongoing','completed','locked') NOT NULL DEFAULT 'ongoing',
     max_sentences INT NULL,
+    title_pending BOOLEAN NOT NULL DEFAULT FALSE,
     sentences_per_turn TINYINT UNSIGNED NOT NULL DEFAULT 2,
     play_mode ENUM('remote','local') NOT NULL DEFAULT 'remote',
     local_count TINYINT UNSIGNED NOT NULL DEFAULT 2,
@@ -60,4 +61,9 @@ CREATE TABLE IF NOT EXISTS pixabay_cache (
     cache_key CHAR(64) CHARACTER SET ascii COLLATE ascii_bin PRIMARY KEY,
     response MEDIUMTEXT NOT NULL,
     expires_at BIGINT UNSIGNED NOT NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS service_settings (
+    name VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin PRIMARY KEY,
+    value TEXT NOT NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

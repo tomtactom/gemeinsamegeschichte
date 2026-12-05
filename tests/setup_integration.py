@@ -69,3 +69,14 @@ other_create, _ = request(other, "create_story.php")
 post(other, "setup.php?repair=1", other_create, 403, **fields)
 assert config.exists()
 print("Browser setup, private storage, legacy data and post-install lock passed")
+
+# Installation credentials grant service-only maintenance; anonymous writes stay denied.
+locked,_=request(other,"setup.php")
+post(other,"setup.php",locked,403,action="service_save",pixabay="unauthorized")
+locked,_=post(other,"setup.php",locked,action="service_login",setup_password=fields["password"])
+assert "Integrationen speichern" in locked
+locked,_=post(other,"setup.php",locked,action="service_save",pixabay="test-api-secret",elevenlabs="test-tts-secret")
+assert "API-Einstellungen gespeichert" in locked and "test-api-secret" not in locked and "test-tts-secret" not in locked
+locked,_=post(other,"setup.php",locked,action="service_logout")
+assert "Integrationen speichern" not in locked
+print("Protected post-install integration settings passed")

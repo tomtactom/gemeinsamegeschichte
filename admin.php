@@ -15,6 +15,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         unset($_SESSION['grants']['admin'][$id]);
         session_regenerate_id(true);
         redirect(story_url($id, true));
+    } elseif ($action === 'refresh_image') {
+        if (!authorized($story,'admin') || !story_revealed($story) || $story['is_private'] || !$story['use_pixabay']) fail(403,'Bildsuche nicht verfügbar.');
+        rate_limit($conn,'image-retry:'.$id,5,3600);
+        analyze_and_set_background($conn,$id);
+        redirect(story_url($id,true),story_image_source($conn,$id)?'Ein Bild ist verfügbar.':'Kein passendes Bild gefunden. Prüfe den API-Schlüssel im Setup.');
     } elseif ($action === 'reset_device') {
         if (!authorized($story,'admin') || !local_mode($story)) fail(403,'Verwaltungszugang erforderlich.');
         $conn->begin_transaction();
@@ -50,7 +55,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $count = contribution_count($conn, $id);
                 $status = $story['status'] === 'completed' || $requested === 'completed' || ($max !== null && $count >= $max) ? 'completed' : $requested;
                 $newlyComplete = $status === 'completed' && $story['status'] !== 'completed';
-                $conn->execute_query('UPDATE stories SET title = ?, max_sentences = ?, status = ?, sentences_per_turn=?, participant_finish=?, use_pixabay=? WHERE id = ?', [$title, $max, $status, $size, (int)$finish, (int)$pixabay, $id]);
+                $pending=$newlyComplete?title_round_needed($conn,$id):(int)$story['title_pending'];
+                $conn->execute_query('UPDATE stories SET title = ?, max_sentences = ?, status = ?, title_pending=?, sentences_per_turn=?, participant_finish=?, use_pixabay=? WHERE id = ?', [$title, $max, $status, $pending, $size, (int)$finish, (int)$pixabay, $id]);
                 $conn->commit();
             } catch (Throwable $e) {
                 $conn->rollback();
@@ -80,11 +86,13 @@ page_start($authorized ? 'Verwaltung: ' . $story['title'] : 'Geschichte verwalte
 <?php else: ?>
 <section class="panel">
 <h2>Übersicht</h2>
-<p><?= $story['is_private'] ? 'Privat' : 'Öffentlich' ?> · <?= escape(status_label($story['status'])) ?> · <?= contribution_count($conn, $id) ?> gespeicherte Sätze</p>
+<p><?= $story['is_private'] ? 'Privat' : 'Öffentlich' ?> · <?= escape(status_label(story_phase($story))) ?> · <?= contribution_count($conn, $id) ?> gespeicherte Sätze</p>
 <p><?= local_mode($story) ? 'Ein gemeinsames Gerät · '.(int)$story['local_count'].' Personen' : 'Mehrere Geräte · Online-Multiplayer' ?></p>
 <p><?= no_participation_password($story) ? ($story['is_private'] ? 'Der geheime Link gewährt Zugang. Teile ihn nur mit eingeladenen Personen.' : 'Teilnahme ohne Passwort möglich.') : 'Teile den Link und das Teilnahme-Passwort getrennt.' ?></p>
 <div class="inline-actions"><a class="button" href="<?= escape(share_story_url($story)) ?>">Zur Schreibseite →</a><button type="button" class="button secondary" data-copy-link="<?= escape(share_story_url($story)) ?>" hidden>Einladungslink kopieren</button></div><p class="hint copy-feedback" role="status"></p>
 </section>
+<?php if (story_phase($story)==='titles'): ?><section class="panel"><h2>Titelrunde läuft</h2><p>Der Volltext bleibt bis zur letzten Titelabgabe verborgen.</p></section><?php endif; ?>
+<?php if (story_revealed($story) && !$story['is_private'] && $story['use_pixabay']): ?><form method="post" class="panel" action="<?= escape(story_url($id,true)) ?>"><?php csrf_field(); ?><input type="hidden" name="action" value="refresh_image"><h2>Illustration</h2><p class="hint">Pixabay-Bild anhand des Geschichtentextes erneut suchen.</p><button type="submit" class="secondary">Bild suchen / aktualisieren</button></form><?php endif; ?>
 <?php if (local_mode($story) && $story['local_device'] !== null): ?>
 <form method="post" class="panel" action="<?= escape(story_url($id,true)) ?>"><?php csrf_field(); ?><input type="hidden" name="action" value="reset_device"><h2>Gemeinsames Gerät wechseln</h2><p class="hint">Bei Geräte- oder Sitzungsverlust kannst du die Bindung aufheben. Beiträge, Reihenfolge und Titelperspektiven bleiben erhalten.</p><button class="secondary" type="submit" data-confirm="Gerätebindung aufheben?">Gerätebindung aufheben</button></form>
 <?php endif; ?>
@@ -107,7 +115,7 @@ page_start($authorized ? 'Verwaltung: ' . $story['title'] : 'Geschichte verwalte
 <?php endif; endforeach; ?>
 </select>
 <p class="hint">Abgeschlossene Geschichten bleiben abgeschlossen.</p>
-<p id="finish-warning" class="notice" hidden>Beim Abschließen wird die gesamte Geschichte sichtbar. Danach kann sie nicht weitergeschrieben werden.</p>
+<p id="finish-warning" class="notice" hidden>Beim Abschließen beginnt die verdeckte Titelrunde. Danach kann die Geschichte nicht weitergeschrieben werden.</p>
 <button type="submit">Änderungen speichern</button>
 </form>
 <form method="post" action="<?= escape(story_url($id, true)) ?>"><?php csrf_field(); ?><button type="submit" name="action" value="logout">Admin abmelden</button></form>
