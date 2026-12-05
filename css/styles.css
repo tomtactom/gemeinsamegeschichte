@@ -119,7 +119,7 @@ input::placeholder,textarea::placeholder{color:var(--muted);opacity:.85}
 .step-label .hint{font-weight:400}
 .step-number{display:grid;place-items:center;background:var(--accent-soft);color:var(--brand);border-radius:50%;width:1.75rem;height:1.75rem;font-size:.9rem}
 .progress-wrap{display:grid;gap:.35rem;margin:.5rem 0}
-.progress-track{display:grid;grid-template-columns:1fr 1fr;gap:.4rem}
+.progress-track{display:flex;gap:.3rem}.progress-track span{flex:1}
 .progress-track span{height:.38rem;background:var(--line);border-radius:1rem;transition:background .2s ease}
 .progress-track span.ready{background:var(--brand)}
 .waiting-panel{padding:1rem;background:var(--accent-soft);border-radius:.8rem;display:grid;gap:.75rem}
@@ -129,3 +129,5 @@ footer{display:flex;justify-content:center;flex-wrap:wrap;gap:1rem;font-size:.85
 @media(max-width:42rem){.hero{grid-template-columns:1fr}.hero-paper{transform:none}.how-it-works{gap:.2rem;margin-bottom:1.5rem}.how-it-works li{padding:.5rem}.nav-link{display:none}.nav-actions .button{font-size:.8rem;padding:.55rem .65rem}.visibility-options{grid-template-columns:1fr}.filter-bar{grid-template-columns:1fr}.turn-form button[type=submit],.create-form button[type=submit]{width:100%}.step-label .hint{flex-basis:100%;margin-left:2.25rem}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important;scroll-behavior:auto!important}}
 @media(prefers-color-scheme:dark){:root{color-scheme:dark;--ink:#e8eee8;--muted:#b7c8be;--brand:#9bd3b2;--surface:#202b25;--bg:#17211b;--line:#45594c;--accent-soft:#2a4033;--shadow:none}button,.button,.brand-mark{background:#9bd3b2;color:#14251b}button:hover,.button:hover{background:#b4e1c7;color:#14251b}button.secondary:hover,.button.secondary:hover{background:#385645;color:var(--ink)}.notice{background:#30483a;color:var(--ink);border-color:#607b69}.error{background:#49292b;color:#ffd9d9;border-color:#a86f72}.sentence-feedback[data-ready="true"]{color:var(--brand)}.setup-code{background:var(--bg)}.password-toggle:hover{color:#14251b}}
+
+.finale-options{max-width:52rem;margin:1rem auto}.title-suggestions{display:flex;flex-wrap:wrap;gap:.6rem}.title-suggestions p{background:var(--accent-soft);padding:.8rem 1rem;border-radius:.7rem;font:1.2rem Georgia,serif;margin:.3rem 0}.suggest-form{display:grid;gap:.7rem;margin-top:1rem}.finish-choice{padding:.8rem;background:var(--accent-soft);border-radius:.7rem;font-size:.95rem}audio{display:block;width:100%;margin-top:1rem}

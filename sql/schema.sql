@@ -7,6 +7,9 @@ CREATE TABLE IF NOT EXISTS stories (
     is_private BOOLEAN NOT NULL DEFAULT FALSE,
     status ENUM('ongoing','completed','locked') NOT NULL DEFAULT 'ongoing',
     max_sentences INT NULL,
+    sentences_per_turn TINYINT UNSIGNED NOT NULL DEFAULT 2,
+    participant_finish BOOLEAN NOT NULL DEFAULT FALSE,
+    use_pixabay BOOLEAN NOT NULL DEFAULT TRUE,
     last_writer CHAR(64) CHARACTER SET ascii COLLATE ascii_bin NULL,
     background_image_url VARCHAR(2048) NULL,
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
@@ -25,4 +28,18 @@ CREATE TABLE IF NOT EXISTS rate_limits (
     attempts INT UNSIGNED NOT NULL,
     PRIMARY KEY (bucket, window_start),
     INDEX rate_expiry (window_start)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS story_writers (
+    story_id INT NOT NULL,
+    writer CHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+    PRIMARY KEY (story_id, writer),
+    FOREIGN KEY (story_id) REFERENCES stories(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+CREATE TABLE IF NOT EXISTS title_suggestions (
+    story_id INT NOT NULL,
+    writer CHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+    title VARCHAR(255) NOT NULL,
+    PRIMARY KEY (story_id, writer),
+    FOREIGN KEY (story_id, writer) REFERENCES story_writers(story_id, writer) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

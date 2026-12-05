@@ -2,10 +2,13 @@
 
 // Keep the same deliberately conservative sentence rule as PHP.
 function validTurnSentence(value) {
-    const text = value.replace(/\s+/gu, ' ').trim();
-    const match = text.match(/^(.+?)[.!?…]+["»”’)\x27\]]*$/u);
-    if (!match || Array.from(text).length > 300 || !/[\p{L}\p{N}]/u.test(match[1])) return false;
-    const body = match[1].replace(/(?<=\d)\.(?=\d)|\b(?:Dr|Prof|bzw|ca|usw|z|B|d|h|u|a)\.(?=\s|$)/gu, '');
+    const text = value.replace(/\s+/gu,' ').trim();
+    if (Array.from(text).length > 300 || !/[\p{L}\p{N}]/u.test(text)) return false;
+    const outside = text.replace(/„[^“]*“|“[^”]*”|»[^«]*«|«[^»]*»|"[^"]*"|‚[^‘]*‘/gu,'Q');
+    if (/[„“”»«"‚‘]/u.test(outside)) return false;
+    const match = outside.match(/^(.+)\.$/u);
+    if (!match) return outside === 'Q' && /\.[“”«»"‘]$/u.test(text);
+    const body = match[1].replace(/(?<=\d)\.(?=\d)|\b(?:Dr|Prof|bzw|ca|usw|z|B|d|h|u|a)\.(?=\s|$)/gu,'');
     return !/[.!?…]/u.test(body);
 }
 
@@ -20,7 +23,8 @@ if (live) {
     const progressWrap = document.getElementById('turn-progress-wrap');
     const version = form?.elements.version;
     const fields = document.getElementById('turn-fields');
-    const inputs = form ? [form.elements.sentence, form.elements.sentence2] : [];
+    const inputs = form ? Array.from(form.querySelectorAll('textarea')) : [];
+    const steps = form ? Array.from(form.querySelectorAll('.progress-track span')) : [];
     const submit = document.getElementById('turn-submit');
     const progress = document.getElementById('turn-progress');
     const turnStatus = document.getElementById('turn-status');
@@ -43,10 +47,10 @@ if (live) {
             feedback.textContent = count + '/300 Zeichen' + (ok ? ' · Satz fertig' : input.value.trim() ? ' · Ein vollständiger Satz mit Satzzeichen' : '');
             feedback.dataset.ready = String(ok);
             input.dataset.ready = String(ok);
-            document.getElementById(i === 0 ? 'step-one' : 'step-two').classList.toggle('ready', ok);
+            steps[i].classList.toggle('ready', ok);
             return ok;
         });
-        const progressText = valid.filter(Boolean).length + ' von 2 Sätzen fertig';
+        const progressText = valid.filter(Boolean).length + ' von ' + inputs.length + ' Sätzen fertig';
         if (progress.textContent !== progressText) progress.textContent = progressText;
         fields.disabled = sending || !allowed;
         // A waiting player sees a focused waiting view, unless a draft needs to remain visible.
@@ -62,7 +66,7 @@ if (live) {
             currentStatus === 'locked' ? 'Die Geschichte ist pausiert.' :
             waiting ? 'Eine andere Person ist jetzt an der Reihe.' :
             sending ? 'Deine Sätze werden gespeichert …' : stale ? 'Ein neuer Hinweis ist verfügbar.' :
-            allowed ? 'Du bist dran. Schreibe zwei Sätze.' : 'Zum Schreiben erneut anmelden.';
+            allowed ? 'Du bist dran. Schreibe deinen Zug.' : 'Zum Schreiben erneut anmelden.';
         if (turnStatus.textContent !== message) turnStatus.textContent = message;
     }
     inputs.forEach(input => input.addEventListener('input', updateForm));
@@ -79,6 +83,9 @@ if (live) {
             return;
         }
         // Keep successful form controls enabled until the browser serializes them.
+        if (form.elements.finish?.checked && !window.confirm('Geschichte jetzt endgültig abschließen und alle Sätze anzeigen?')) {
+            event.preventDefault(); return;
+        }
         sending = true;
         submit.disabled = true;
         turnStatus.textContent = 'Deine Sätze werden gespeichert …';
@@ -105,6 +112,12 @@ if (live) {
             if (!response.ok) throw new Error('state');
             const state = await response.json();
             if (sending) return;
+            if (form && state.size !== inputs.length && state.status !== 'completed') {
+                allowed = false; authLost = true;
+                updateForm();
+                turnStatus.textContent = 'Die Satzanzahl wurde geändert. Kopiere bei Bedarf deinen Entwurf und aktualisiere die Seite.';
+                return;
+            }
             if (form && (state.version !== currentVersion || state.title !== lastTitle)) {
                 if (draft()) stale = true;
                 else {
@@ -220,4 +233,34 @@ if (adminStatus && finishWarning) {
     const update = () => { finishWarning.hidden = initiallyComplete || adminStatus.value !== 'completed'; };
     adminStatus.addEventListener('change', update);
     update();
+}
+
+const player = document.getElementById('speech-player');
+if (player) {
+    const start = document.getElementById('speech-start'), stop = document.getElementById('speech-stop');
+    const audio = document.getElementById('speech-audio'), status = document.getElementById('speech-status');
+    let index = 0, active = false, generation = 0, url = null, controller;
+    const clear = () => { audio.pause(); audio.removeAttribute('src'); audio.load(); if (url) URL.revokeObjectURL(url); url=null; };
+    const reset = () => { generation++; active=false; controller?.abort(); clear(); start.disabled=false; stop.hidden=true; };
+    async function playPart() {
+        const run = generation;
+        if (!active) return;
+        if (index >= Number(player.dataset.parts)) { reset(); status.textContent='Geschichte vollständig vorgelesen.'; return; }
+        status.textContent='Audioabschnitt '+(index+1)+' von '+player.dataset.parts+' wird erstellt …';
+        controller = new AbortController();
+        try {
+            const response = await fetch(player.dataset.url,{method:'POST',credentials:'same-origin',signal:controller.signal,body:new URLSearchParams({action:'speech',csrf:document.getElementById('speech-csrf').value,part:String(index)})});
+            if (!response.ok) throw Error('speech');
+            const blob=await response.blob();
+            if (!active || generation!==run) return;
+            clear(); url=URL.createObjectURL(blob); audio.src=url; audio.hidden=false;
+            status.textContent='Abschnitt '+(index+1)+' von '+player.dataset.parts;
+            try { await audio.play(); } catch { status.textContent+=' · Wiedergabe im Audioplayer starten.'; }
+        } catch { if (generation===run) { reset(); status.textContent='Sprachdienst momentan nicht verfügbar. Du kannst die Geschichte weiter lesen.'; } }
+    }
+    start.hidden=false;
+    start.addEventListener('click',()=>{ if(active)return; index=0;active=true;generation++;start.disabled=true;stop.hidden=false;playPart(); });
+    stop.addEventListener('click',()=>{reset();status.textContent='Wiedergabe beendet.';});
+    audio.addEventListener('ended',()=>{if(active){index++;playPart();}});
+    window.addEventListener('pagehide',reset);
 }

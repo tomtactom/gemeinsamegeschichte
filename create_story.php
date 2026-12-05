@@ -3,6 +3,7 @@ declare(strict_types=1);
 require_once __DIR__ . '/inc/bootstrap.php';
 $title = '';
 $private = false;
+$size = 2; $finish = false; $pixabay = true;
 $error = '';
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     rate_limit($conn, 'create', 10);
@@ -10,7 +11,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $participant = input('participation_password');
     $admin = input('admin_password');
     $private = input('is_private') === '1';
-    if (!valid_title($title)) {
+    $size = turn_size(input('sentences_per_turn') ?: '2');
+    $finish = input('participant_finish') === '1';
+    $pixabay = input('use_pixabay') === '1';
+    if ($size === null) {
+        $error = 'Wähle zwischen 1 und 20 Sätzen pro Zug.';
+    } elseif (!valid_title($title)) {
         $error = 'Der Titel enthält 1 bis 255 Zeichen.';
     } elseif (!valid_new_password($participant) || !valid_new_password($admin)) {
         $error = 'Gib für Teilnahme und Verwaltung jeweils ein Passwort ein.';
@@ -19,7 +25,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     } else {
         $ph = hash_story_password($participant);
         $ah = hash_story_password($admin);
-        $conn->execute_query('INSERT INTO stories (title, participation_password_hash, admin_password_hash, is_private) VALUES (?, ?, ?, ?)', [$title, $ph, $ah, (int)$private]);
+        $conn->execute_query('INSERT INTO stories (title, participation_password_hash, admin_password_hash, is_private, sentences_per_turn, participant_finish, use_pixabay) VALUES (?, ?, ?, ?, ?, ?, ?)', [$title, $ph, $ah, (int)$private, $size, (int)$finish, (int)$pixabay]);
         $id = (int)$conn->insert_id;
         $story = find_story($conn, $id);
         grant($story, 'admin');
@@ -49,6 +55,10 @@ page_start('Neue Geschichte');
 <label class="choice"><input type="radio" name="is_private" value="0" <?= !$private ? 'checked' : '' ?>><span><strong>Öffentlich</strong><small>In der Übersicht sichtbar; Schreiben mit Passwort.</small></span></label>
 <label class="choice"><input type="radio" name="is_private" value="1" <?= $private ? 'checked' : '' ?>><span><strong>Privat</strong><small>Nur über Link und Passwort lesbar.</small></span></label>
 </div>
+<h2>4. Spielregeln</h2>
+<label for="turn-size">Sätze pro Zug</label><input id="turn-size" name="sentences_per_turn" type="number" min="1" max="20" required value="<?= escape($size ?? 2) ?>">
+<label class="check"><input type="checkbox" name="participant_finish" value="1" <?= $finish ? 'checked' : '' ?>> Teilnehmende dürfen mit ihrem Zug die Geschichte abschließen.</label>
+<label class="check"><input type="checkbox" name="use_pixabay" value="1" <?= $pixabay ? 'checked' : '' ?>> Passendes Pixabay-Bild im Finale suchen (nur öffentlich, falls eingerichtet).</label>
 <button type="submit">Geschichte erstellen <span aria-hidden="true">→</span></button>
 </form>
 <?php page_end(); ?>

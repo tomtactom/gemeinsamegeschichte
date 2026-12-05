@@ -5,9 +5,9 @@ declare(strict_types=1);
 function schema_ready(mysqli $db): bool {
     try {
         $db->query('SELECT s.id, s.title, s.participation_password_hash, s.admin_password_hash, s.is_private, s.status,
-            s.max_sentences, s.last_writer, s.background_image_url, s.created_at, t.id, t.story_id, t.sentence, t.created_at,
-            r.bucket, r.window_start, r.attempts
-            FROM stories s LEFT JOIN sentences t ON t.story_id = s.id LEFT JOIN rate_limits r ON 1 = 0 LIMIT 0');
+            s.max_sentences, s.sentences_per_turn, s.participant_finish, s.use_pixabay, s.last_writer, s.background_image_url, s.created_at, t.id, t.story_id, t.sentence, t.created_at,
+            r.bucket, r.window_start, r.attempts, w.writer, a.title
+            FROM stories s LEFT JOIN sentences t ON t.story_id = s.id LEFT JOIN rate_limits r ON 1 = 0 LEFT JOIN story_writers w ON w.story_id=s.id LEFT JOIN title_suggestions a ON a.story_id=s.id LIMIT 0');
         return true;
     } catch (mysqli_sql_exception $e) {
         if (!in_array($e->getCode(), [1054, 1146], true)) {
@@ -57,6 +57,12 @@ function ensure_schema(mysqli $db): void {
             if (!isset($columns['last_writer'])) {
                 $db->query('ALTER TABLE stories ADD COLUMN last_writer CHAR(64) CHARACTER SET ascii COLLATE ascii_bin NULL');
             }
+            foreach (['sentences_per_turn'=>'TINYINT UNSIGNED NOT NULL DEFAULT 2', 'participant_finish'=>'BOOLEAN NOT NULL DEFAULT FALSE', 'use_pixabay'=>'BOOLEAN NOT NULL DEFAULT TRUE'] as $name=>$definition) {
+                if (!isset($columns[$name])) {
+                    $db->query("ALTER TABLE stories ADD COLUMN $name $definition");
+                }
+            }
+            $db->query('INSERT IGNORE INTO story_writers (story_id, writer) SELECT id, last_writer FROM stories WHERE last_writer IS NOT NULL');
             if (!schema_ready($db)) {
                 throw new StartupException('DB-SCHEMA', 'Die vorhandene Datenbankstruktur benötigt eine manuelle Migration.');
             }

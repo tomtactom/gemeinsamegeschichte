@@ -45,9 +45,9 @@ foreach (['https://192.0.2.10','192.0.2.10:3306','example.com','999.0.0.1','p:lo
     if (setup_valid_host($host)) { throw new RuntimeException('Invalid database host accepted'); }
 }
 
-foreach (['Ein Satz.', 'Wirklich?!', 'Dr. Müller zählt 3.14 Euro.', 'Das ist z. B. möglich.'] as $s) {
+foreach (['Ein Satz.', '„Kommst du mit?“, fragte sie.', '„Hallo!“, rief er.', '„Hallo.“', 'Dr. Müller zählt 3.14 Euro.', 'Das ist z. B. möglich.'] as $s) {
     check(turn_sentence($s) === $s, 'Valid turn sentence: ' . $s);
 }
-foreach (['', 'Kein Ende', 'Zwei. Sätze.', 'Zwei.Sätze.', '...', str_repeat('ä', 300) . '.'] as $s) {
+foreach (['', 'Kein Ende', 'Zwei. Sätze.', 'Zwei.Sätze.', 'Wirklich?', 'Hallo!', '„Offen. ', '...', str_repeat('ä', 300) . '.'] as $s) {
     check(turn_sentence($s) === null, 'Invalid turn sentence: ' . $s);
 }

@@ -31,16 +31,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
         $password = input('password');
         $pixabay = trim(input('pixabay'));
+        $eleven = trim(input('elevenlabs'));
+        $voice = trim(input('elevenvoice')) ?: 'JBFqnCBsd6RMkjVDRZzb';
         $port = filter_var($fields['port'], FILTER_VALIDATE_INT, ['options'=>['min_range'=>1,'max_range'=>65535]]);
         if (!setup_valid_host($fields['host']) || $port !== 3306
             || $fields['name'] === '' || strlen($fields['name']) > 64 || $fields['user'] === '' || strlen($fields['user']) > 128
-            || strlen($password) > 1024 || strlen($pixabay) > 256 || input('backup') !== '1') {
+            || strlen($password) > 1024 || strlen($pixabay) > 256 || strlen($eleven)>512 || preg_match('/[\r\n]/',$eleven) || !preg_match('/^[a-zA-Z0-9_-]{1,80}$/D',$voice) || input('backup') !== '1') {
             $error = 'Prüfe die Datenbankangaben und bestätige den Hinweis zur Datensicherung.';
         } else {
             $config = [
                 'STORY_DB_HOST'=>$fields['host'], 'STORY_DB_PORT'=>(string)$port,
                 'STORY_DB_NAME'=>$fields['name'], 'STORY_DB_USER'=>$fields['user'],
-                'STORY_DB_PASSWORD'=>$password, 'STORY_PIXABAY_KEY'=>$pixabay,
+                'STORY_DB_PASSWORD'=>$password, 'STORY_PIXABAY_KEY'=>$pixabay, 'STORY_ELEVENLABS_KEY'=>$eleven, 'STORY_ELEVENLABS_VOICE'=>$voice,
             ];
             try {
                 setup_save_config($dir, $config);
@@ -54,7 +56,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 error_log('Setup error: ' . get_class($e) . ' code=' . $e->getCode());
                 $error = 'Die Installation konnte nicht abgeschlossen werden. Prüfe die Datenbank- und Dateirechte.';
             } finally {
-                unset($password, $pixabay, $config);
+                unset($password, $pixabay, $eleven, $config);
             }
         }
     } else {
@@ -102,6 +104,7 @@ page_start('Einrichtungsassistent');
 <label for="user">Datenbankbenutzer</label><input id="user" name="user" value="<?= escape($fields['user']) ?>" required maxlength="128" autocomplete="off">
 <label for="password">Datenbankpasswort</label><input id="password" name="password" type="password" maxlength="1024" autocomplete="off">
 <details><summary>Optionale Hintergrundbilder (Pixabay)</summary><p class="hint">Nur öffentliche abgeschlossene Geschichten können für eine Stichwortsuche verwendet werden. Ohne Schlüssel bleibt das lokale Design aktiv.</p><label for="pixabay">Pixabay-API-Schlüssel</label><input id="pixabay" name="pixabay" type="password" maxlength="256" autocomplete="off"></details>
+<details><summary>Optionales Vorlesen (ElevenLabs)</summary><p class="hint">Mit einem API-Schlüssel wird die Sprachsynthese für abgeschlossene öffentliche Geschichten freigeschaltet. Ohne Schlüssel bleibt die Textansicht verfügbar. Private Geschichten werden nicht übertragen. API-Nutzung kann kostenpflichtig sein.</p><p><a href="https://elevenlabs.io/app/settings/api-keys" rel="noopener noreferrer">API-Schlüssel erstellen</a></p><label for="elevenlabs">ElevenLabs API-Schlüssel</label><input id="elevenlabs" name="elevenlabs" type="password" maxlength="512" autocomplete="off"><label for="elevenvoice">Voice-ID (optional)</label><input id="elevenvoice" name="elevenvoice" placeholder="George – Standardstimme" maxlength="80" autocomplete="off"></details>
 <label class="check"><input type="checkbox" name="backup" value="1" required> Ich verwende eine neue Datenbank oder habe eine Sicherung meiner vorhandenen Datenbank erstellt. Vorhandene Geschichten werden nicht absichtlich gelöscht.</label>
 <button type="submit">Verbindung prüfen und installieren</button>
 <p class="hint">Die Zugangsdaten werden in einer geschützten PHP-Konfiguration auf dem Server gespeichert, nicht in Git und nicht im Browser.</p>

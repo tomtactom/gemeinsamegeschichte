@@ -187,37 +187,49 @@ function analyze_and_set_background(mysqli $db, int $id): void {
     }
     try {
         $story = find_story($db, $id);
-        if ($story['is_private'] || $story['status'] !== 'completed') {
+        if ($story['is_private'] || !$story['use_pixabay'] || $story['status'] !== 'completed') {
             return;
         }
-        $result = $db->execute_query('SELECT sentence FROM sentences WHERE story_id = ? ORDER BY id DESC LIMIT 100', [$id]);
-        $words = [];
+        $result = $db->execute_query('SELECT sentence FROM sentences WHERE story_id = ? ORDER BY id', [$id]);
+        $words = []; $pairs = [];
+        $stop = explode(' ', 'einen einem einer diese dieser hatte waren wurde konnte haben werden nicht seine ihren ihrem durch immer etwas plötzlich sagte fragte antwortete dachte gerade wieder selbst beiden danach damals bevor während einfach würde sollte wollte konnte bereits nichts alles ihnen einer einem schließlich dieser dieses damit ihnen genau zurück menschen geschichte');
         while ($row = $result->fetch_assoc()) {
-            preg_match_all('/\p{L}{5,40}/u', mb_strtolower($row['sentence'], 'UTF-8'), $matches);
-            foreach ($matches[0] as $word) {
-                if (!in_array($word, ['einen','einem','einer','diese','dieser','hatte','waren','wurde','konnte','haben','werden','nicht','seine','ihren','ihrem','durch','immer','etwas'], true)) {
-                    $words[$word] = ($words[$word] ?? 0) + 1;
+            preg_match_all('/\p{L}{4,35}/u', mb_strtolower($row['sentence'], 'UTF-8'), $matches);
+            $tokens = array_values(array_unique(array_filter($matches[0], static fn($w) => !in_array($w, $stop, true))));
+            foreach ($tokens as $word) $words[$word] = ($words[$word] ?? 0) + 1;
+            for ($i=0; $i < min(12,count($tokens)); $i++) {
+                for ($j=$i+1; $j < min(12,count($tokens)); $j++) {
+                    $pair = [$tokens[$i],$tokens[$j]]; sort($pair);
+                    $keyPair = implode(' ', $pair);
+                    $pairs[$keyPair] = ($pairs[$keyPair] ?? 0) + 1;
                 }
             }
         }
-        arsort($words);
-        foreach (array_slice(array_keys($words), 0, 3) as $word) {
-            $url = 'https://pixabay.com/api/?' . http_build_query(['key'=>$key, 'q'=>$word, 'image_type'=>'photo', 'per_page'=>3, 'safesearch'=>'true']);
+        arsort($words); arsort($pairs);
+        $queries = array_slice(array_keys($pairs),0,3);
+        $queries = array_merge($queries,array_slice(array_keys($words),0,2));
+        $best = null; $bestScore = 0;
+        foreach ($queries as $query) {
+            $url = 'https://pixabay.com/api/?' . http_build_query(['key'=>$key, 'q'=>$query, 'lang'=>'de', 'image_type'=>'photo', 'per_page'=>20, 'safesearch'=>'true','orientation'=>'horizontal']);
             $ch = curl_init($url);
             curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER=>true, CURLOPT_CONNECTTIMEOUT=>2, CURLOPT_TIMEOUT=>3, CURLOPT_FOLLOWLOCATION=>false, CURLOPT_PROTOCOLS_STR=>'https']);
             $response = curl_exec($ch);
             $status = curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
-            unset($ch);
-            if (!is_string($response) || $status !== 200 || strlen($response) > 1000000) {
-                continue;
-            }
+            if (!is_string($response) || $status !== 200 || strlen($response) > 2000000) continue;
             $data = json_decode($response, true);
-            $image = safe_image_url($data['hits'][0]['largeImageURL'] ?? null);
-            if ($image !== null) {
-                $db->execute_query("UPDATE stories SET background_image_url = ? WHERE id = ? AND is_private = 0 AND status = 'completed'", [$image, $id]);
-                return;
+            foreach (($data['hits'] ?? []) as $hit) {
+                $image = safe_image_url($hit['largeImageURL'] ?? null);
+                if ($image === null) continue;
+                preg_match_all('/\p{L}{4,35}/u', mb_strtolower((string)($hit['tags'] ?? ''), 'UTF-8'), $tags);
+                $score = 0; $matched = 0;
+                foreach (array_unique($tags[0]) as $tag) {
+                    if (isset($words[$tag])) { $score += min(5,$words[$tag]); $matched++; }
+                }
+                // Do not display unrelated results just because they rank first.
+                if ($matched >= 2 && $score > $bestScore) { $best = $image; $bestScore = $score; }
             }
         }
+        $db->execute_query("UPDATE stories SET background_image_url = ? WHERE id = ? AND is_private = 0 AND status = 'completed' AND use_pixabay=1", [$best, $id]);
     } catch (Throwable $e) {
         error_log('Story image lookup failed: ' . get_class($e));
     }
@@ -264,15 +276,56 @@ function writer_key(): string {
 // small set of common German abbreviations are allowed inside the sentence.
 function turn_sentence(string $text): ?string {
     $text = trim(preg_replace('/\s+/u', ' ', $text) ?? '');
-    if (mb_strlen($text, 'UTF-8') > 300 ||
-        !preg_match('/^(.+?)[.!?…]+["»”’)\x27\]]*$/u', $text, $match) ||
-        !preg_match('/[\p{L}\p{N}]/u', $match[1])) {
+    if (mb_strlen($text, 'UTF-8') > 300 || !preg_match('/[\p{L}\p{N}]/u', $text)) {
         return null;
+    }
+    // Quoted punctuation does not close the surrounding sentence.
+    $outside = preg_replace('/„[^“]*“|“[^”]*”|»[^«]*«|«[^»]*»|"[^"]*"|‚[^‘]*‘/u', 'Q', $text);
+    if ($outside === null || preg_match('/[„“”»«"‚‘]/u', $outside)) {
+        return null;
+    }
+    if (!preg_match('/^(.+)\.$/u', $outside, $match)) {
+        // Standalone quoted statements ending in a period, e.g. „Hallo.“
+        return $outside === 'Q' && preg_match('/\.[“”«»"‘]$/u', $text) ? $text : null;
     }
     $body = preg_replace('/(?<=\d)\.(?=\d)|\b(?:Dr|Prof|bzw|ca|usw|z|B|d|h|u|a)\.(?=\s|$)/u', '', $match[1]);
     return $body !== null && !preg_match('/[.!?…]/u', $body) ? $text : null;
 }
 
+function turn_size(string|int $value): ?int {
+    $n = filter_var($value, FILTER_VALIDATE_INT, ['options'=>['min_range'=>1,'max_range'=>20]]);
+    return $n === false ? null : $n;
+}
+function has_written(mysqli $db, int $id): bool {
+    return (bool)$db->execute_query('SELECT 1 FROM story_writers WHERE story_id=? AND writer=?', [$id, writer_key()])->fetch_row();
+}
+function service_setting(string $name, string $default = ''): string {
+    $env = getenv($name);
+    return $env !== false && $env !== '' ? $env : (string)(database_config()[$name] ?? $default);
+}
+function speech_enabled(): bool {
+    return function_exists('curl_init') && service_setting('STORY_ELEVENLABS_KEY') !== '' &&
+        preg_match('/^[a-zA-Z0-9_-]{1,80}$/D', service_setting('STORY_ELEVENLABS_VOICE', 'JBFqnCBsd6RMkjVDRZzb')) === 1;
+}
+function story_text_parts(mysqli $db, int $id): array {
+    $rows = $db->execute_query('SELECT sentence FROM sentences WHERE story_id=? ORDER BY id', [$id]);
+    $parts = []; $part = '';
+    while ($row = $rows->fetch_assoc()) {
+        $sentence = $row['sentence'];
+        // Existing legacy rows can be longer than a modern sentence.
+        while (mb_strlen($sentence, 'UTF-8') > 2400) {
+            if ($part !== '') { $parts[] = $part; $part = ''; }
+            $parts[] = mb_substr($sentence, 0, 2400, 'UTF-8');
+            $sentence = mb_substr($sentence, 2400, null, 'UTF-8');
+        }
+        if (mb_strlen($part . ' ' . $sentence, 'UTF-8') > 2400) {
+            $parts[] = $part; $part = '';
+        }
+        $part = trim($part . ' ' . $sentence);
+    }
+    if ($part !== '') $parts[] = $part;
+    return $parts;
+}
 // A single consistent database snapshot for both page rendering and polling.
 // The full story is never included in the live state response.
 function story_snapshot(mysqli $db, int $id): array {
@@ -297,6 +350,7 @@ function turn_state(array $story): array {
         'version' => $read ? (int)($story['last_id'] ?? 0) : null,
         'last' => $read && $story['status'] !== 'completed' ? ($story['last_sentence'] ?? null) : null,
         'waiting' => $waiting && $story['status'] === 'ongoing',
+        'size' => $read ? (int)$story['sentences_per_turn'] : null,
         'canSubmit' => $write && !$waiting && $story['status'] === 'ongoing',
     ];
 }

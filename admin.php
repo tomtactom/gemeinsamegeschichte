@@ -23,7 +23,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $rawMax = trim(input('max_sentences'));
         $max = $rawMax === '' ? null : filter_var($rawMax, FILTER_VALIDATE_INT, ['options'=>['min_range'=>2,'max_range'=>2147483647]]);
         $requested = input('status');
-        if (!valid_title($title) || $max === false || !in_array($requested, ['ongoing','locked','completed'], true)) {
+        $size = turn_size(input('sentences_per_turn') ?: (string)$story['sentences_per_turn']);
+        $finish = isset($_POST['game_rules']) ? input('participant_finish') === '1' : (bool)$story['participant_finish'];
+        $pixabay = isset($_POST['game_rules']) ? input('use_pixabay') === '1' : (bool)$story['use_pixabay'];
+        if ($size === null || !valid_title($title) || $max === false || !in_array($requested, ['ongoing','locked','completed'], true)) {
             $error = 'Prüfe Titel, Beitragsgrenze und Status.';
         } else {
             $conn->begin_transaction();
@@ -36,13 +39,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $count = contribution_count($conn, $id);
                 $status = $story['status'] === 'completed' || $requested === 'completed' || ($max !== null && $count >= $max) ? 'completed' : $requested;
                 $newlyComplete = $status === 'completed' && $story['status'] !== 'completed';
-                $conn->execute_query('UPDATE stories SET title = ?, max_sentences = ?, status = ? WHERE id = ?', [$title, $max, $status, $id]);
+                $conn->execute_query('UPDATE stories SET title = ?, max_sentences = ?, status = ?, sentences_per_turn=?, participant_finish=?, use_pixabay=? WHERE id = ?', [$title, $max, $status, $size, (int)$finish, (int)$pixabay, $id]);
                 $conn->commit();
             } catch (Throwable $e) {
                 $conn->rollback();
                 throw $e;
             }
-            if ($newlyComplete) {
+            if ($newlyComplete || ($status === 'completed' && $pixabay && !$story['is_private'] && !$story['background_image_url'])) {
                 analyze_and_set_background($conn, $id);
             }
             redirect(story_url($id, true), 'Einstellungen gespeichert.');
@@ -76,7 +79,11 @@ page_start($authorized ? 'Verwaltung: ' . $story['title'] : 'Geschichte verwalte
 <input id="title" name="title" maxlength="255" required value="<?= escape($story['title']) ?>">
 <label for="max">Maximale Anzahl von Sätzen</label>
 <input id="max" type="number" name="max_sentences" min="2" max="2147483647" value="<?= escape($story['max_sentences']) ?>">
-<p class="hint">Leer lassen für unbegrenzt. Wähle möglichst eine gerade Satzanzahl. Ein Zug umfasst zwei Sätze; bei einer ungeraden Grenze endet die Geschichte nach dem vollständigen Zug.</p>
+<p class="hint">Leer lassen für unbegrenzt. Die Geschichte endet nach einem vollständigen Zug, auch wenn dieser die Grenze überschreitet.</p>
+<h2>Spielregeln</h2><input type="hidden" name="game_rules" value="1">
+<label for="turn-size">Sätze pro Zug</label><input id="turn-size" name="sentences_per_turn" type="number" min="1" max="20" required value="<?= escape($story['sentences_per_turn']) ?>">
+<label class="check"><input type="checkbox" name="participant_finish" value="1" <?= $story['participant_finish'] ? 'checked' : '' ?>> Teilnehmende dürfen die Geschichte mit ihrem Zug abschließen.</label>
+<label class="check"><input type="checkbox" name="use_pixabay" value="1" <?= $story['use_pixabay'] ? 'checked' : '' ?>> Pixabay-Bild anzeigen / suchen (nur öffentliche Geschichten).</label>
 <label for="status">Status</label>
 <select id="status" name="status">
 <?php foreach (['ongoing','locked','completed'] as $status): ?>

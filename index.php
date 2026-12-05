@@ -11,7 +11,7 @@ page_start('Alle Geschichten');
 <div><p class="eyebrow">Kreatives Schreiben · Gemeinsam</p><h1>Eine Geschichte.<br>Viele Köpfe.</h1><p class="lede">Du kennst den Titel und einen einzigen Satz. Was passiert als Nächstes? Das entscheidet ihr gemeinsam.</p><a class="button" href="create_story.php">Geschichte beginnen <span aria-hidden="true">→</span></a></div>
 <div class="hero-paper" aria-hidden="true"><span>Der letzte Satz</span><p>Unter der Tür lag plötzlich ein kleiner Umschlag.</p><i></i><i></i><small>Deine Fantasie schreibt weiter.</small></div>
 </section>
-<ol class="how-it-works"><li><span>01</span><strong>Lesen</strong><p>Ein Satz als Hinweis.</p></li><li><span>02</span><strong>Schreiben</strong><p>Zwei neue Sätze.</p></li><li><span>03</span><strong>Entdecken</strong><p>Am Ende die ganze Geschichte.</p></li></ol>
+<ol class="how-it-works"><li><span>01</span><strong>Lesen</strong><p>Ein Satz als Hinweis.</p></li><li><span>02</span><strong>Schreiben</strong><p>Eine vereinbarte Anzahl Sätze.</p></li><li><span>03</span><strong>Entdecken</strong><p>Am Ende die ganze Geschichte.</p></li></ol>
 <div class="section-heading"><h2>Öffentliche Geschichten</h2></div>
 <?php if (!$result->num_rows): ?>
 <div class="panel empty-state"><h3>Hier beginnt etwas Neues.</h3><p>Aktuell gibt es keine öffentlichen Geschichten.</p><a href="create_story.php">Die erste Geschichte erstellen →</a></div>

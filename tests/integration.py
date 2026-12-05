@@ -72,9 +72,9 @@ assert 'name="sentence"' in guest_page
 request(guest, story_path, {"csrf": token(guest_page), "action":"add", "version":version(guest_page),
                            "sentence":"Erster. Dritter.", "sentence2":"Zweiter Beitrag."}, expected=422)
 guest_page, _ = post(guest, story_path, guest_page, action="add", version=version(guest_page),
-                     sentence="Erster Beitrag!", sentence2="Zweiter Beitrag.")
+                     sentence="Erster Beitrag.", sentence2="Zweiter Beitrag.")
 assert "Die gemeinsame Geschichte" in guest_page
-assert "Erster Beitrag!" in guest_page and "Zweiter Beitrag." in guest_page
+assert "Erster Beitrag." in guest_page and "Zweiter Beitrag." in guest_page
 anonymous = browser()
 hidden, _ = request(anonymous, story_path)
 assert "Erster Beitrag" not in hidden and "Zweiter Beitrag" not in hidden
@@ -143,3 +143,24 @@ assert "Die gemeinsame Geschichte" in win_page
 assert "Versteckter dritter Satz." in win_page and "Sechster Satz." in win_page
 assert ("Paralleler Beitrag A." in win_page) != ("Paralleler Beitrag B." in win_page)
 print("Concurrent two-sentence turns and hidden history checks passed")
+
+# Configurable three-sentence turn, participant completion, and contributor-only title proposals.
+create, _ = request(owner, "create_story.php")
+p, url = post(owner, "create_story.php", create, title="Drei Perspektiven",
+              participation_password=PART, admin_password=ADMIN, sentences_per_turn="3", participant_finish="1")
+path = url.split("/")[-1].replace("admin.php","story.php")
+writer = browser()
+p, _ = request(writer,path)
+p, _ = post(writer,path,p,action="login",password=PART)
+assert 'name="sentence3"' in p
+request(writer,path,{"csrf":token(p),"action":"add","version":version(p),"sentence":"Eins.","sentence2":"Zwei."},expected=422)
+p,_=post(writer,path,p,action="add",version=version(p),sentence="„Kommst du mit?“, fragte sie.",sentence2="Er nickte.",sentence3="Sie gingen.",finish="1")
+assert "Die gemeinsame Geschichte" in p
+p,_=post(writer,path,p,action="suggest",suggestion="Ein gemeinsamer Weg")
+assert "Ein gemeinsamer Weg" in p
+other=browser()
+q,_=request(other,path)
+# No contributor rights for anonymous users, even with a valid CSRF from another page.
+q,_=request(other,"create_story.php")
+request(other,path,{"csrf":token(q),"action":"suggest","suggestion":"Nicht erlaubt"},expected=403)
+print("Variable turns, quoted questions, completion and title perspectives passed")
