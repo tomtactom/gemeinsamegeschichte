@@ -25,3 +25,6 @@ const response=await dispatch('https://example.test/game/story.php?key=SECRET','
 assert(writes.every(url=>!url.includes('SECRET')));
 console.log('PWA manifest, icon dimensions, static-only cache and offline privacy checks passed');
 })().catch(err=>{console.error(err);process.exitCode=1;});
+
+const ico=fs.readFileSync('favicon.ico');assert.equal(ico.readUInt16LE(2),1);assert.equal(ico.readUInt16LE(4),4);
+for(let i=0;i<4;i++){const pos=6+i*16,offset=ico.readUInt32LE(pos+12);assert.equal(ico.subarray(offset+1,offset+4).toString(),'PNG');}

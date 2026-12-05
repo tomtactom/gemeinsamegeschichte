@@ -26,7 +26,7 @@ if ($installed && !$configError && $runtime) {
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $action = input('action');
-    if ($installed && $serviceReady && in_array($action,['service_login','service_logout','service_save','test_eleven','test_pixabay'],true)) {
+    if ($installed && $serviceReady && in_array($action,['service_login','service_logout','service_save','test_eleven','test_pixabay','legal_save'],true)) {
         if ($action==='service_login') {
             rate_limit($conn,'site-setup-login',8);
             $secret=setup_secret();
@@ -39,6 +39,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         } elseif ($action==='service_logout') {
             unset($_SESSION['setup_service_grant']);
             redirect('setup.php');
+        } elseif ($action==='legal_save') {
+            if(!setup_service_authorized())fail(403,'Setup-Anmeldung erforderlich.');
+            $updates=[];
+            foreach(legal_fields() as $name=>[$label,$limit,$required]){
+                if(getenv($name)!==false&&getenv($name)!=='')continue;
+                $value=trim(input($name));
+                if(mb_strlen($value,'UTF-8')>$limit||($name==='STORY_LEGAL_EMAIL'&&$value!==''&&!filter_var($value,FILTER_VALIDATE_EMAIL)))fail(422,'Prüfe die Anbieterangaben und die E-Mail-Adresse.');
+                $updates[$name]=$value;
+            }
+            $conn->begin_transaction();
+            try{foreach($updates as $name=>$value)$conn->execute_query('INSERT INTO service_settings(name,value) VALUES (?,?) ON DUPLICATE KEY UPDATE value=VALUES(value)',[$name,$value]);$conn->commit();}
+            catch(Throwable $e){$conn->rollback();throw $e;}
+            redirect('setup.php','Rechtliche Angaben gespeichert. Prüfe Impressum und Datenschutz vor Veröffentlichung.');
         } elseif (in_array($action,['test_eleven','test_pixabay'],true)) {
             if (!setup_service_authorized()) fail(403,'Setup-Anmeldung erforderlich.');
             rate_limit($conn,'integration-test',10,3600);
@@ -178,6 +191,15 @@ page_start('Einrichtungsassistent');
 <p class="hint">Kompatibilitätsautomatik: Bei einer eindeutig abgelehnten Stimme oder einem Modell werden alternative ElevenLabs-Konfigurationen getestet. Eine erfolgreiche Kombination wird für folgende Abschnitte gemerkt. Keine automatische Gerätestimme.</p>
 <p class="hint">Die Schlüssel werden serverseitig in der Datenbank gespeichert. Private Geschichten bleiben standardmäßig von ElevenLabs ausgeschlossen. Eine ausdrückliche Freigabe je Geschichte ist möglich. API-Kontingente können verbraucht werden.</p><button type="submit">Integrationen speichern</button></form>
 <div class="integration-tests" id="integration-tests" data-csrf="<?= escape($_SESSION['csrf']) ?>"><h3>Verbindung testen</h3><button type="button" class="secondary" data-integration-test="test_pixabay">Pixabay testen</button> <button type="button" class="secondary" data-integration-test="test_eleven">ElevenLabs-Stimme testen</button><audio id="test-audio" controls hidden></audio><p id="integration-status" role="status"></p><p class="hint">Der Stimmtest verwendet einen kurzen Beispielsatz und kann API-Kontingent verbrauchen.</p></div>
+<section class="legal-setup"><h2>Impressum &amp; Datenschutz</h2><p class="hint">Nur Angaben eintragen, die tatsächlich zutreffen. Diese Werte erscheinen öffentlich. Keine Schlüssel oder Passwörter eintragen.</p>
+<?php if(!legal_ready()): ?><p class="notice">Die rechtlichen Angaben sind noch unvollständig. Ergänze die markierten Felder und prüfe die Texte vor öffentlicher Nutzung.</p><?php endif; ?>
+<form method="post" action="setup.php" class="suggest-form"><?php csrf_field(); ?><input type="hidden" name="action" value="legal_save">
+<?php foreach(legal_fields() as $name=>[$label,$limit,$required]): $locked=getenv($name)!==false&&getenv($name)!==''; ?>
+<label for="<?= escape($name) ?>"><?= escape($label) ?><?= $required?' · erforderlich':'' ?></label>
+<?php if($limit>255): ?><textarea id="<?= escape($name) ?>" name="<?= escape($name) ?>" maxlength="<?= $limit ?>" rows="3" <?= $locked?'disabled':'' ?>><?= escape(legal_value($name)) ?></textarea>
+<?php else: ?><input id="<?= escape($name) ?>" name="<?= escape($name) ?>" maxlength="<?= $limit ?>" value="<?= escape(legal_value($name)) ?>" <?= $locked?'disabled':'' ?>>
+<?php endif; ?><?php endforeach; ?>
+<button type="submit">Rechtliche Angaben speichern</button><p><a href="impressum.php">Impressum ansehen</a> · <a href="datenschutz.php">Datenschutz ansehen</a></p></form></section>
 <form method="post" action="setup.php"><?php csrf_field(); ?><button name="action" value="service_logout" type="submit" class="secondary">Setup abmelden</button></form>
 <?php else: ?><p>Die Erstinstallation bleibt gesperrt. Melde dich mit dem Setup-Passwort (STORY_SETUP_PASSWORD, falls konfiguriert; sonst dem Datenbankpasswort) an.</p>
 <form method="post" class="suggest-form" action="setup.php"><?php csrf_field(); ?><input type="hidden" name="action" value="service_login"><label for="setup-password">Setup-Passwort</label><input id="setup-password" type="password" name="setup_password" required autocomplete="current-password"><button type="submit">Integrationen verwalten</button></form>

@@ -48,6 +48,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if (!narration_allowed($conn,$story)) fail(403,'Vorlesen für diese Geschichte nicht freigegeben.');
         if ($story['is_private'] && input('consent')!=='1') fail(403,'Bestätige die Übertragung an ElevenLabs.');
         if (!speech_enabled()) fail(503,'ElevenLabs ist noch nicht eingerichtet. API-Schlüssel und Voice-ID im Setup prüfen.');
+        if(input('consent')!=='1')fail(403,'Bestätige die Textübertragung an ElevenLabs.');
         $part=filter_var(input('part'),FILTER_VALIDATE_INT,['options'=>['min_range'=>0]]);
         $parts=story_text_parts($conn,$id);
         if ($part===false || !isset($parts[$part])) fail(400,'Ungültiger Audioabschnitt.');

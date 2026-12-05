@@ -265,3 +265,11 @@ assert json.loads(manifest)["display"]=="standalone"
 offline,_=request(browser(),"offline.html")
 assert "Verbindung unterbrochen" in offline
 print("SEO visibility, sitemap, robots and installable app assets passed")
+
+imprint,_=request(browser(),"impressum.php")
+privacy,_=request(browser(),"datenschutz.php")
+assert "Impressum" in imprint and "Anbieterangaben dieser Installation sind noch unvollständig" in imprint
+assert "ElevenLabs" in privacy and "Pixabay" in privacy and "Art. 15–20" in privacy
+assert "STORY_DB_PASSWORD" not in privacy and "test-only-password" not in imprint
+assert 'href="favicon.ico"' in imprint and 'href="datenschutz.php"' in imprint
+print("Legal pages, incomplete configuration disclosure and favicon links passed")

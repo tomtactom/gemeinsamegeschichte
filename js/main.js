@@ -274,8 +274,8 @@ if (player && document.getElementById('speech-enabled')) {
     start.addEventListener('click',()=>{
         if(loading)return;
         if(active){if(audio.paused){audio.play().catch(()=>{status.textContent='Wiedergabe im Audioplayer starten.';});}else audio.pause();return;}
-        if(player.dataset.private==='1'&&!window.confirm('Privaten Geschichtentext jetzt zur Sprachsynthese an ElevenLabs übertragen?'))return;
-        consent=player.dataset.private==='1'?'1':'0';index=0;active=true;generation++;stop.hidden=false;playPart();
+        if(!window.confirm('Geschichtentext bei Bedarf an ElevenLabs übertragen, um die KI-Erzählstimme zu erzeugen? Weitere Informationen findest du unter Datenschutz.'))return;
+        consent='1';index=0;active=true;generation++;stop.hidden=false;playPart();
     });
     stop.addEventListener('click',()=>{reset();status.textContent='Wiedergabe beendet.';});
     audio.addEventListener('play',showPause);audio.addEventListener('pause',()=>{if(!loading)showPlay();});

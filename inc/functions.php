@@ -287,8 +287,16 @@ function page_start(string $title,array $seo=[]): void {
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="favicon.ico" sizes="16x16 32x32 48x48 256x256">
+<link rel="icon" href="assets/icon-16.png" sizes="16x16" type="image/png">
+<link rel="icon" href="assets/icon-32.png" sizes="32x32" type="image/png">
+<link rel="icon" href="assets/icon-96.png" sizes="96x96" type="image/png">
 <link rel="icon" href="assets/icon.svg" type="image/svg+xml">
-<link rel="apple-touch-icon" href="assets/icon-180.png">
+<link rel="mask-icon" href="assets/safari-pinned-tab.svg" color="#245d49">
+<link rel="apple-touch-icon" sizes="180x180" href="assets/icon-180.png">
+<meta name="msapplication-TileImage" content="assets/icon-144.png">
+<meta name="msapplication-TileColor" content="#245d49">
+<meta name="msapplication-config" content="browserconfig.xml">
 <?php if($indexable): ?>
 <?php if($canonical!==null): ?><link rel="canonical" href="<?= escape($canonical) ?>"><meta property="og:url" content="<?= escape($canonical) ?>"><?php endif; ?>
 <meta property="og:type" content="<?= escape($seo['type']??'website') ?>">
@@ -302,17 +310,18 @@ function page_start(string $title,array $seo=[]): void {
 <link rel="stylesheet" href="css/styles.css?v=<?= (int)filemtime(__DIR__.'/../css/styles.css') ?>">
 <script src="js/main.js?v=<?= (int)filemtime(__DIR__.'/../js/main.js') ?>" defer></script>
 <script src="js/pwa.js?v=<?= (int)filemtime(__DIR__.'/../js/pwa.js') ?>" defer></script>
+<script src="js/experience.js?v=<?= (int)filemtime(__DIR__.'/../js/experience.js') ?>" defer></script>
 </head>
 <body>
 <a class="skip-link" href="#main">Zum Inhalt</a>
-<header class="site-header"><nav aria-label="Hauptnavigation"><a class="brand" href="index.php"><span class="brand-mark" aria-hidden="true">G.</span><span>Gemeinsame<br>Geschichte</span></a><div class="nav-actions"><a class="nav-link" href="index.php#stories">Entdecken</a><a class="button" href="create_story.php">＋ Neue Geschichte</a></div></nav></header>
+<header class="site-header"><nav aria-label="Hauptnavigation"><a class="brand" href="index.php"><span class="brand-mark" aria-hidden="true"><img src="assets/icon.svg" alt="" width="42" height="42"></span><span>Gemeinsame<br>Geschichte</span></a><div class="nav-actions"><a class="nav-link" href="index.php#stories">Entdecken</a><a class="button" href="create_story.php">＋ Neue Geschichte</a></div></nav></header>
 <div id="network-banner" class="network-banner" role="status" hidden>Keine Verbindung. Deine aktuelle Seite bleibt geöffnet. Verbinde dich erneut, bevor du Beiträge absendest.</div>
 <main id="main" tabindex="-1">
 <?php if ($flash !== ''): ?><p class="notice" role="status"><?= escape($flash) ?></p><?php endif;
 }
 
 function page_end(): void {
-    echo '</main><footer class="app-footer"><span>Gemeinsame Geschichte · Ein Satz führt zum nächsten.</span><div class="footer-actions"><a href="index.php">Übersicht</a><a href="setup.php">Setup</a><details id="app-install" class="install-details"><summary>App installieren</summary><div class="install-content"><p>Öffne Gemeinsame Geschichte als eigene App auf deinem Gerät.</p><button id="pwa-install" type="button" hidden>Jetzt installieren</button><p class="hint" id="install-guide">Im Browsermenü „App installieren“ oder „Zum Startbildschirm hinzufügen“ wählen. Auf iPhone und iPad: in Safari über Teilen → Zum Home-Bildschirm.</p><p id="install-status" role="status" class="hint"></p></div></details></div></footer></body></html>';
+    echo '</main><footer class="app-footer"><span>Gemeinsame Geschichte · Ein Satz führt zum nächsten.</span><div class="footer-actions"><a href="index.php">Übersicht</a><a href="impressum.php">Impressum</a><a href="datenschutz.php">Datenschutz</a><a href="setup.php">Setup</a><details id="app-install" class="install-details"><summary>App installieren</summary><div class="install-content"><p>Öffne Gemeinsame Geschichte als eigene App auf deinem Gerät.</p><button id="pwa-install" type="button" hidden>Jetzt installieren</button><p class="hint" id="install-guide">Im Browsermenü „App installieren“ oder „Zum Startbildschirm hinzufügen“ wählen. Auf iPhone und iPad: in Safari über Teilen → Zum Home-Bildschirm.</p><p id="install-status" role="status" class="hint"></p></div></details></div></footer></body></html>';
 }
 
 function error_notice(string $error): void {
@@ -756,4 +765,36 @@ function public_url(string $path=''): ?string {
         $base=($dev?'http':'https').'://'.$host.(($dev&&$port!==80)||(!$dev&&$port!==443&&$port>0&&$port!==80)?':'.$port:'').rtrim($dir,'/');
     }
     return rtrim($base,'/').'/'.ltrim($path,'/');
+}
+
+
+// Public legal information is deliberately separate from credentials.
+function legal_fields(): array {
+    return [
+        'STORY_LEGAL_NAME'=>['Name / Firma der verantwortlichen Person',255,true],
+        'STORY_LEGAL_ADDRESS'=>['Ladungsfähige Anschrift (Straße, Hausnummer, PLZ, Ort, Land)',1000,true],
+        'STORY_LEGAL_EMAIL'=>['Kontakt-E-Mail',254,true],
+        'STORY_LEGAL_PHONE'=>['Telefon / weiterer direkter Kontakt',120,false],
+        'STORY_LEGAL_EXTRA'=>['Weitere Anbieterangaben (Vertretung, Register, Steuer-ID falls zutreffend, Medienverantwortung, Streitbeilegung)',4000,false],
+        'STORY_LEGAL_HOST'=>['Hostingunternehmen, Sitz / Datenstandort',1500,true],
+        'STORY_LEGAL_RETENTION'=>['Tatsächliche Aufbewahrung von Serverlogs, Sitzungen, Geschichten, Audio, Backups und Kontaktanfragen',4000,true],
+        'STORY_LEGAL_TRANSFERS'=>['Vertragliche Rolle, Empfänger und Drittlandgarantien der verwendeten externen Dienste (auch Datenverwendung / Training)',4000,true],
+        'STORY_LEGAL_AUTHORITY'=>['Zuständige Datenschutzaufsicht mit Kontakt',1000,true],
+        'STORY_LEGAL_DPO'=>['Datenschutzbeauftragte Person (nur falls benannt)',1000,false],
+    ];
+}
+function legal_value(string $name): string {
+    if(!isset(legal_fields()[$name]))return '';
+    try{return trim(service_setting($name));}catch(Throwable $e){return '';}
+}
+function legal_ready(): bool {
+    foreach(legal_fields() as $key=>[$label,$limit,$required])if($required&&legal_value($key)==='')return false;
+    return filter_var(legal_value('STORY_LEGAL_EMAIL'),FILTER_VALIDATE_EMAIL)!==false;
+}
+function legal_contact(): void {
+    $name=legal_value('STORY_LEGAL_NAME');$address=legal_value('STORY_LEGAL_ADDRESS');$email=legal_value('STORY_LEGAL_EMAIL');$phone=legal_value('STORY_LEGAL_PHONE');
+    if($name!=='')echo '<strong>'.escape($name).'</strong><br>';
+    if($address!=='')echo nl2br(escape($address)).'<br>';
+    if(filter_var($email,FILTER_VALIDATE_EMAIL))echo '<a href="mailto:'.escape($email).'">'.escape($email).'</a><br>';
+    if($phone!=='')echo escape($phone);
 }
