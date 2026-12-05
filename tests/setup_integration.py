@@ -64,6 +64,8 @@ locked, _ = request(other, "setup.php")
 assert "Bereits eingerichtet" in locked and 'name="password"' not in locked
 repair, _ = request(other, "setup.php?repair=1")
 assert "Bereits eingerichtet" in repair
-post(other, "setup.php?repair=1", repair, 403, **fields)
+# A valid CSRF token from the same session proves the setup lock, not just CSRF.
+other_create, _ = request(other, "create_story.php")
+post(other, "setup.php?repair=1", other_create, 403, **fields)
 assert config.exists()
 print("Browser setup, private storage, legacy data and post-install lock passed")

@@ -9,8 +9,16 @@ function check(bool $condition, string $message): void {
 check(escape('<script>') === '&lt;script&gt;', 'XSS escaping');
 check(valid_title(str_repeat('ä', 255)), 'Unicode title');
 check(!valid_title(str_repeat('ä', 256)), 'Title limit');
-check(!valid_new_password('short'), 'Password minimum');
-check(!valid_new_password(str_repeat('ä', 37)), 'Password byte limit');
+check(valid_new_password('a'), 'One-character password');
+check(!valid_new_password(''), 'Empty password rejected');
+$long = str_repeat('ä', 900) . 'a';
+$hash = hash_story_password($long);
+check(verify_story_password($long, $hash), 'Long password works');
+check(!verify_story_password(str_repeat('ä', 900) . 'b', $hash), 'Long password suffix verified');
+check(verify_story_password('1', hash_story_password('1')), 'One character login');
+check(verify_story_password(' x ', hash_story_password(' x ')), 'Whitespace preserved');
+check(!verify_story_password('x', hash_story_password(' x ')), 'Whitespace significant');
+check(verify_story_password(' legacy ', password_hash('legacy', PASSWORD_DEFAULT)), 'Legacy compatibility');
 check(normalize_sentence('Hallo!') === 'Hallo!', 'No duplicate punctuation');
 check(normalize_sentence('Hallo') === 'Hallo.', 'Punctuation added');
 check(normalize_sentence(str_repeat('ä', 299)) !== null, 'Unicode length');

@@ -8,8 +8,8 @@ import urllib.parse
 import urllib.request
 
 BASE = "http://127.0.0.1:8080/"
-PART = "participant-test-123"
-ADMIN = "administrator-test-456"
+PART = "1"
+ADMIN = "administrator-test-" + "ä" * 800
 
 def browser():
     return urllib.request.build_opener(

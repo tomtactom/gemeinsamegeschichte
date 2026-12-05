@@ -54,7 +54,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 $authorized = authorized($story, 'admin');
 page_start($authorized ? 'Verwaltung: ' . $story['title'] : 'Geschichte verwalten');
 ?>
-<h1><?= escape($authorized ? 'Verwaltung: ' . $story['title'] : 'Geschichte verwalten') ?></h1>
+<div class="page-intro"><p class="eyebrow">Geschichtenverwaltung</p><h1><?= escape($authorized ? $story['title'] : 'Geschichte verwalten') ?></h1></div>
 <?php error_notice($error); ?>
 <?php if (!$authorized): ?>
 <form method="post" action="<?= escape(story_url($id, true)) ?>" class="panel">
@@ -67,7 +67,8 @@ page_start($authorized ? 'Verwaltung: ' . $story['title'] : 'Geschichte verwalte
 <section class="panel">
 <h2>Übersicht</h2>
 <p><?= $story['is_private'] ? 'Privat' : 'Öffentlich' ?> · <?= escape(status_label($story['status'])) ?> · <?= contribution_count($conn, $id) ?> gespeicherte Sätze</p>
-<p>Teile den <a href="<?= escape(story_url($id)) ?>">Link zur Geschichte</a> und das Teilnahme-Passwort getrennt.</p>
+<p>Teile den Link und das Teilnahme-Passwort getrennt.</p>
+<div class="inline-actions"><a class="button" href="<?= escape(story_url($id)) ?>">Zur Schreibseite →</a><button type="button" class="button secondary" data-copy-link="<?= escape(story_url($id)) ?>" hidden>Einladungslink kopieren</button></div><p class="hint copy-feedback" role="status"></p>
 </section>
 <form method="post" action="<?= escape(story_url($id, true)) ?>" class="panel">
 <?php csrf_field(); ?><input type="hidden" name="action" value="update">
@@ -84,7 +85,8 @@ page_start($authorized ? 'Verwaltung: ' . $story['title'] : 'Geschichte verwalte
 <?php endif; endforeach; ?>
 </select>
 <p class="hint">Abgeschlossene Geschichten bleiben abgeschlossen.</p>
-<button type="submit">Speichern</button>
+<p id="finish-warning" class="notice" hidden>Beim Abschließen wird die gesamte Geschichte sichtbar. Danach kann sie nicht weitergeschrieben werden.</p>
+<button type="submit">Änderungen speichern</button>
 </form>
 <form method="post" action="<?= escape(story_url($id, true)) ?>"><?php csrf_field(); ?><button type="submit" name="action" value="logout">Admin abmelden</button></form>
 <?php endif; ?>

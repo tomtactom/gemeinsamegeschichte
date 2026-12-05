@@ -15,7 +15,9 @@ if (live) {
     const last = document.getElementById('last-sentence');
     const title = document.getElementById('story-title');
     const status = document.getElementById('story-status');
-    const connection = document.getElementById('connection-status');
+    const connection = document.getElementById('connection-text');
+    const waitingPanel = document.getElementById('waiting-panel');
+    const progressWrap = document.getElementById('turn-progress-wrap');
     const version = form?.elements.version;
     const fields = document.getElementById('turn-fields');
     const inputs = form ? [form.elements.sentence, form.elements.sentence2] : [];
@@ -40,11 +42,17 @@ if (live) {
             const count = Array.from(input.value).length;
             feedback.textContent = count + '/300 Zeichen' + (ok ? ' · Satz fertig' : input.value.trim() ? ' · Ein vollständiger Satz mit Satzzeichen' : '');
             feedback.dataset.ready = String(ok);
+            input.dataset.ready = String(ok);
+            document.getElementById(i === 0 ? 'step-one' : 'step-two').classList.toggle('ready', ok);
             return ok;
         });
         const progressText = valid.filter(Boolean).length + ' von 2 Sätzen fertig';
         if (progress.textContent !== progressText) progress.textContent = progressText;
         fields.disabled = sending || !allowed;
+        // A waiting player sees a focused waiting view, unless a draft needs to remain visible.
+        fields.hidden = !allowed && !draft();
+        progressWrap.hidden = fields.hidden;
+        waitingPanel.hidden = !waiting || currentStatus !== 'ongoing';
         submit.disabled = sending || !allowed || stale || !valid.every(Boolean);
         conflict.hidden = !stale;
         accept.hidden = !stale || !allowed || sending;
@@ -86,12 +94,12 @@ if (live) {
         if (polling || sending || authLost || document.hidden) return;
         polling = true;
         try {
-            const response = await fetch(live.dataset.stateUrl, {cache:'no-store', credentials:'same-origin'});
+            const response = await fetch(live.dataset.stateUrl, {cache:'no-store', credentials:'same-origin', signal: AbortSignal.timeout(10000)});
             if (response.status === 403) {
                 authLost = true;
                 allowed = false;
                 updateForm();
-                connection.firstChild.textContent = 'Anmeldung abgelaufen. ';
+                connection.textContent = 'Anmeldung abgelaufen. ';
                 return;
             }
             if (!response.ok) throw new Error('state');
@@ -112,11 +120,12 @@ if (live) {
             title.textContent = state.title;
             last.textContent = state.status === 'completed' ? 'Die Geschichte ist abgeschlossen.' :
                 state.last ?? 'Noch kein Satz. Hier beginnt eure Geschichte.';
-            status.textContent = ({ongoing:'Laufend', locked:'Gesperrt', completed:'Abgeschlossen'})[state.status] ?? '';
-            connection.firstChild.textContent = state.status === 'completed' ? 'Die ganze Geschichte ist jetzt verfügbar. ' : 'Live verbunden. ';
+            status.textContent = ({ongoing:'Laufend', locked:'Pausiert', completed:'Abgeschlossen'})[state.status] ?? '';
+            status.dataset.status = state.status;
+            connection.textContent = state.status === 'completed' ? 'Die ganze Geschichte ist jetzt verfügbar. ' : 'Live verbunden. ';
             updateForm();
         } catch {
-            connection.firstChild.textContent = 'Verbindung unterbrochen. Dein Entwurf bleibt erhalten; erneuter Versuch folgt. ';
+            connection.textContent = 'Verbindung unterbrochen. Dein Entwurf bleibt erhalten; erneuter Versuch folgt. ';
         } finally {
             polling = false;
         }
@@ -124,5 +133,91 @@ if (live) {
     updateForm();
     poll();
     setInterval(poll, 3000);
+    window.addEventListener('online', poll);
     document.addEventListener('visibilitychange', () => { if (!document.hidden) poll(); });
+}
+
+
+// Progressive enhancement: never hide basic forms when JavaScript is unavailable.
+document.querySelectorAll('input[type="password"]').forEach(input => {
+    const wrap = document.createElement('div');
+    wrap.className = 'password-wrap';
+    input.before(wrap);
+    wrap.append(input);
+    const toggle = document.createElement('button');
+    toggle.type = 'button';
+    toggle.className = 'password-toggle';
+    toggle.textContent = 'Anzeigen';
+    toggle.setAttribute('aria-controls', input.id);
+    toggle.setAttribute('aria-pressed', 'false');
+    toggle.setAttribute('aria-label', (input.labels?.[0]?.textContent || 'Passwort') + ' anzeigen');
+    toggle.addEventListener('click', () => {
+        const show = input.type === 'password';
+        input.type = show ? 'text' : 'password';
+        toggle.textContent = show ? 'Verbergen' : 'Anzeigen';
+        toggle.setAttribute('aria-pressed', String(show));
+        toggle.setAttribute('aria-label', (input.labels?.[0]?.textContent || 'Passwort') + (show ? ' verbergen' : ' anzeigen'));
+    });
+    wrap.append(toggle);
+});
+const createForm = document.querySelector('.create-form');
+if (createForm) {
+    const a = createForm.elements.participation_password;
+    const b = createForm.elements.admin_password;
+    const warning = document.getElementById('password-match');
+    const check = () => {
+        const same = a.value !== '' && a.value === b.value;
+        warning.hidden = !same;
+        b.setCustomValidity(same ? 'Wähle zwei unterschiedliche Passwörter.' : '');
+    };
+    a.addEventListener('input', check);
+    b.addEventListener('input', check);
+    check();
+}
+
+document.querySelectorAll('[data-copy-link]').forEach(button => {
+    if (!navigator.clipboard?.writeText) return;
+    button.hidden = false;
+    const feedback = button.parentElement.querySelector('.copy-feedback') ||
+        button.parentElement.parentElement.querySelector('.copy-feedback');
+    button.addEventListener('click', async () => {
+        try {
+            await navigator.clipboard.writeText(new URL(button.dataset.copyLink, location.href).href);
+            feedback.textContent = 'Einladungslink kopiert.';
+        } catch {
+            feedback.textContent = 'Kopieren nicht verfügbar. Öffne die Schreibseite und kopiere ihre Adresse.';
+        }
+    });
+});
+const filter = document.getElementById('story-filter');
+if (filter) {
+    const cards = Array.from(document.querySelectorAll('.story-card'));
+    const search = document.getElementById('story-search');
+    const status = document.getElementById('status-filter');
+    const count = document.getElementById('filter-count');
+    const empty = document.getElementById('no-results');
+    filter.hidden = cards.length < 4;
+    function apply() {
+        const query = search.value.trim().toLocaleLowerCase('de');
+        let visible = 0;
+        cards.forEach(card => {
+            const match = (!status.value || card.dataset.storyStatus === status.value) &&
+                card.querySelector('h3').textContent.toLocaleLowerCase('de').includes(query);
+            card.hidden = !match;
+            if (match) visible++;
+        });
+        count.textContent = visible + ' von ' + cards.length + ' Geschichten';
+        empty.hidden = visible !== 0;
+    }
+    search.addEventListener('input', apply);
+    status.addEventListener('change', apply);
+    apply();
+}
+const adminStatus = document.getElementById('status');
+const finishWarning = document.getElementById('finish-warning');
+if (adminStatus && finishWarning) {
+    const initiallyComplete = adminStatus.value === 'completed';
+    const update = () => { finishWarning.hidden = initiallyComplete || adminStatus.value !== 'completed'; };
+    adminStatus.addEventListener('change', update);
+    update();
 }

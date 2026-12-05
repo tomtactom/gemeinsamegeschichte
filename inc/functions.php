@@ -109,8 +109,7 @@ function rate_limit(mysqli $db, string $scope, int $limit, int $seconds = 900): 
 function login(mysqli $db, array $story, string $role, string $password): bool {
     rate_limit($db, 'login:' . $role, 30);
     rate_limit($db, 'login:' . $role . ':' . $story['id'], 8);
-    $password = trim($password); // Retain compatibility with legacy password hashes.
-    if ($password === '' || strlen($password) > 1024 || !password_verify($password, $story[$role . '_password_hash'])) {
+    if (!verify_story_password($password, $story[$role . '_password_hash'])) {
         return false;
     }
     grant($story, $role);
@@ -122,8 +121,25 @@ function valid_title(string $title): bool {
 }
 
 function valid_new_password(string $password): bool {
-    // Limit bytes for compatibility with bcrypt's 72-byte input limit.
-    return mb_strlen($password, 'UTF-8') >= 12 && strlen($password) <= 72;
+    return $password !== '' && preg_match('//u', $password) === 1 && !str_contains($password, "\0");
+}
+
+// Versioned prehash preserves all password bytes before the password KDF.
+// Base64 SHA-384 is 64 ASCII bytes, below bcrypt's 72-byte input boundary.
+function hash_story_password(string $password): string {
+    return 'v2:' . password_hash(base64_encode(hash('sha384', $password, true)), PASSWORD_DEFAULT);
+}
+
+function verify_story_password(string $password, string $stored): bool {
+    if (!valid_new_password($password)) {
+        return false;
+    }
+    if (str_starts_with($stored, 'v2:')) {
+        return password_verify(base64_encode(hash('sha384', $password, true)), substr($stored, 3));
+    }
+    // Old installations trimmed passwords and used bcrypt with at most 72 bytes.
+    $legacy = trim($password);
+    return $legacy !== '' && strlen($legacy) <= 72 && password_verify($legacy, $stored);
 }
 
 function normalize_sentence(string $text): ?string {
@@ -221,13 +237,14 @@ function page_start(string $title): void {
 <script src="js/main.js" defer></script>
 </head>
 <body>
-<header class="site-header"><nav aria-label="Hauptnavigation"><a href="index.php">Gemeinsame Geschichte</a><a href="create_story.php">Neue Geschichte</a></nav></header>
-<main id="main">
+<a class="skip-link" href="#main">Zum Inhalt</a>
+<header class="site-header"><nav aria-label="Hauptnavigation"><a class="brand" href="index.php"><span class="brand-mark" aria-hidden="true">G.</span><span>Gemeinsame<br>Geschichte</span></a><div class="nav-actions"><a class="nav-link" href="index.php">Entdecken</a><a class="button" href="create_story.php">＋ Neue Geschichte</a></div></nav></header>
+<main id="main" tabindex="-1">
 <?php if ($flash !== ''): ?><p class="notice" role="status"><?= escape($flash) ?></p><?php endif;
 }
 
 function page_end(): void {
-    echo '</main><footer><a href="index.php">Zur Übersicht</a></footer></body></html>';
+    echo '</main><footer><span>Ein Satz führt zum nächsten.</span> <a href="index.php">Zur Übersicht</a></footer></body></html>';
 }
 
 function error_notice(string $error): void {
