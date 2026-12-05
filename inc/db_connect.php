@@ -14,20 +14,26 @@ function database_config(): array {
     $paths = $explicit !== false && $explicit !== '' ? [$explicit] : [
         dirname(__DIR__, 2) . '/private/gemeinsamegeschichte.php',
         dirname(__DIR__, 2) . '/gemeinsamegeschichte.config.php',
+        __DIR__ . '/database.local.php',
     ];
     foreach ($paths as $path) {
         if (!@is_file($path)) {
             continue;
         }
         $real = realpath($path);
-        if ($real === false || $root === false || str_starts_with($real, $root . DIRECTORY_SEPARATOR)
-            || ($documentRoot !== false && str_starts_with($real, $documentRoot . DIRECTORY_SEPARATOR))) {
+        $local = $explicit === false || $explicit === '';
+        $local = $local && $path === __DIR__ . '/database.local.php' && !is_link($path)
+            && $real === realpath(__DIR__) . DIRECTORY_SEPARATOR . 'database.local.php';
+        if ($real === false || $root === false || (!$local && (str_starts_with($real, $root . DIRECTORY_SEPARATOR)
+            || ($documentRoot !== false && str_starts_with($real, $documentRoot . DIRECTORY_SEPARATOR))))) {
             throw new StartupException('DB-CONFIG', 'Die Datenbankkonfiguration liegt nicht außerhalb des Webverzeichnisses.');
         }
         if (!is_readable($real)) {
             throw new StartupException('DB-CONFIG', 'Die Datenbankkonfiguration ist nicht lesbar.');
         }
-        $config = require $real;
+        $config = (static function(string $file): mixed {
+            return require $file;
+        })($real);
         if (!is_array($config)) {
             throw new StartupException('DB-CONFIG', 'Die Datenbankkonfiguration hat ein ungültiges Format.');
         }
@@ -51,7 +57,7 @@ function connect_database(?array $provided = null): mysqli {
     $user = $read('STORY_DB_USER');
     $name = $read('STORY_DB_NAME');
     if ($user === '' || $name === '') {
-        throw new StartupException('DB-CONFIG', 'Die Datenbankverbindung ist noch nicht konfiguriert. Hinterlege die Zugangsdaten im privaten Serververzeichnis.');
+        throw new StartupException('DB-CONFIG', 'Die Datenbankverbindung ist noch nicht konfiguriert. Öffne den Einrichtungsassistenten.');
     }
     $port = filter_var($read('STORY_DB_PORT', '3306'), FILTER_VALIDATE_INT, ['options'=>['min_range'=>1,'max_range'=>65535]]);
     if ($port === false) {

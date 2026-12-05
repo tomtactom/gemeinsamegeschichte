@@ -74,10 +74,10 @@ page_start('Einrichtungsassistent');
 <li>PHP <?= escape(PHP_VERSION) ?> · <?= PHP_VERSION_ID >= 80200 ? 'Bereit' : 'PHP 8.2 oder neuer auswählen' ?></li>
 <li>MySQLi (mysqlnd) · <?= extension_loaded('mysqli') && method_exists('mysqli','execute_query') ? 'Bereit' : 'In Plesk aktivieren' ?></li>
 <li>mbstring · <?= extension_loaded('mbstring') ? 'Bereit' : 'In Plesk aktivieren' ?></li>
-<li>Privater Ordner · <?= $dir !== null && is_writable($dir) ? 'Beschreibbar' : 'Noch nicht verfügbar oder nicht beschreibbar' ?></li>
+<li>Konfigurationsspeicher · <?= $dir !== null && is_writable($dir) ? 'Bereit' : 'Kein beschreibbarer Speicher verfügbar' ?></li>
 </ul>
 <?php if ($dir === null || !is_writable($dir)): ?>
-<p>Öffne in Plesk <strong>Dateien</strong>. Lege neben dem Website-Verzeichnis (meist <code>httpdocs</code>) einen Ordner namens <code>private</code> an. Er liegt außerhalb aller öffentlich erreichbaren Webverzeichnisse. Gib dem PHP-Prozess Schreibrechte auf diesen Ordner. Wenn Plesk den Zugriff über open_basedir verhindert, passe die Einstellung in Plesk an. Lade anschließend diese Seite neu.</p>
+<p>Der Assistent hat sowohl den privaten Speicher als auch den geschützten Anwendungsordner geprüft. Beide sind für PHP nicht beschreibbar. Ohne einen beschreibbaren Speicher ist keine dauerhafte Installation möglich.</p>
 <?php endif; ?>
 </section>
 <?php if ($external): ?>
@@ -104,7 +104,7 @@ page_start('Einrichtungsassistent');
 <details><summary>Optionale Hintergrundbilder (Pixabay)</summary><p class="hint">Nur öffentliche abgeschlossene Geschichten können für eine Stichwortsuche verwendet werden. Ohne Schlüssel bleibt das lokale Design aktiv.</p><label for="pixabay">Pixabay-API-Schlüssel</label><input id="pixabay" name="pixabay" type="password" maxlength="256" autocomplete="off"></details>
 <label class="check"><input type="checkbox" name="backup" value="1" required> Ich verwende eine neue Datenbank oder habe eine Sicherung meiner vorhandenen Datenbank erstellt. Vorhandene Geschichten werden nicht absichtlich gelöscht.</label>
 <button type="submit">Verbindung prüfen und installieren</button>
-<p class="hint">Die Zugangsdaten werden ausschließlich im privaten Serverordner gespeichert, nicht in Git und nicht im Browser.</p>
+<p class="hint">Die Zugangsdaten werden in einer geschützten PHP-Konfiguration auf dem Server gespeichert, nicht in Git und nicht im Browser.</p>
 </form>
 <?php endif; ?>
 </div>

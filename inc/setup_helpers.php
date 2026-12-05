@@ -13,18 +13,18 @@ function setup_external_environment(): bool {
     return false;
 }
 
-function setup_directory(): ?string {
+function setup_private_directory(): ?string {
     $candidate = dirname(__DIR__, 2) . '/private';
     $root = realpath(dirname(__DIR__));
     $documentRoot = !empty($_SERVER['DOCUMENT_ROOT']) ? realpath($_SERVER['DOCUMENT_ROOT']) : $root;
-    if ($root !== false && $documentRoot !== false && !file_exists($candidate) && !is_link($candidate)) {
-        $parent = realpath(dirname($candidate));
+    if ($root !== false && $documentRoot !== false && !@file_exists($candidate) && !@is_link($candidate)) {
+        $parent = @realpath(dirname($candidate));
         if ($parent !== false && $parent !== $documentRoot && !str_starts_with($parent, $documentRoot . DIRECTORY_SEPARATOR)) {
             @mkdir($candidate, 0700);
         }
     }
     $dir = @realpath($candidate);
-    if ($dir === false || $root === false || $documentRoot === false || !is_dir($dir) || is_link($candidate)) {
+    if ($dir === false || $root === false || $documentRoot === false || !is_dir($dir) || @is_link($candidate)) {
         return null;
     }
     foreach ([$root, $documentRoot] as $protected) {
@@ -35,9 +35,27 @@ function setup_directory(): ?string {
     return $dir;
 }
 
+function setup_directory(): ?string {
+    $private = setup_private_directory();
+    if ($private !== null && is_writable($private)) {
+        return $private;
+    }
+    // Plesk open_basedir may forbid access outside httpdocs. The fixed fallback
+    // is executable PHP, guarded against direct requests and denied by Apache.
+    $local = realpath(__DIR__);
+    if ($local !== false && !is_link(__DIR__) && is_writable($local)) {
+        return $local;
+    }
+    return null;
+}
+
 function setup_save_config(string $dir, array $config): void {
-    $target = $dir . DIRECTORY_SEPARATOR . 'gemeinsamegeschichte.php';
-    $lockPath = $dir . DIRECTORY_SEPARATOR . '.gemeinsamegeschichte-setup.lock';
+    // All installations use the same lock when inc is writable, even if the
+    // preferred private directory becomes available during another request.
+    $local = realpath(__DIR__);
+    $target = $dir . DIRECTORY_SEPARATOR . ($dir === $local ? 'database.local.php' : 'gemeinsamegeschichte.php');
+    $lockDir = $local !== false && is_writable($local) ? $local : $dir;
+    $lockPath = $lockDir . DIRECTORY_SEPARATOR . '.gemeinsamegeschichte-setup.lock';
     if (is_link($lockPath) || is_link($target)) {
         throw new StartupException('SETUP-STORAGE', 'Die Konfigurationsdatei oder Sperrdatei ist eine symbolische Verknüpfung.');
     }
@@ -62,12 +80,25 @@ function setup_save_config(string $dir, array $config): void {
         } finally {
             $connection->close();
         }
-        $temp = @tempnam($dir, '.geschichte-');
-        if ($temp === false || dirname($temp) !== $dir || !@chmod($temp, 0600)) {
+        // Keep even temporary credential files PHP executable. Never create
+        // a raw .tmp or .bak containing credentials in the public directory.
+        $temp = $dir . DIRECTORY_SEPARATOR . '.geschichte-' . bin2hex(random_bytes(16)) . '.local.php';
+        $handle = @fopen($temp, 'xb');
+        if ($handle === false) {
             throw new StartupException('SETUP-STORAGE', 'Die geschützte Konfigurationsdatei konnte nicht erstellt werden.');
         }
-        $data = "<?php\nreturn " . var_export($config, true) . ";\n";
-        if (@file_put_contents($temp, $data, LOCK_EX) !== strlen($data) || !@rename($temp, $target)) {
+        try {
+            if (!@chmod($temp, 0600)) {
+                throw new StartupException('SETUP-STORAGE', 'Die Dateirechte konnten nicht abgesichert werden.');
+            }
+            $data = "<?php\nif (realpath(\$_SERVER['SCRIPT_FILENAME'] ?? '') === __FILE__) { http_response_code(404); exit; }\nreturn " . var_export($config, true) . ";\n";
+            if (fwrite($handle, $data) !== strlen($data) || !fflush($handle)) {
+                throw new StartupException('SETUP-STORAGE', 'Die Konfigurationsdatei konnte nicht vollständig gespeichert werden.');
+            }
+        } finally {
+            fclose($handle);
+        }
+        if (!@rename($temp, $target)) {
             throw new StartupException('SETUP-STORAGE', 'Die Konfiguration konnte nicht gespeichert werden. Die bisherige Datei bleibt unverändert.');
         }
         $temp = null;

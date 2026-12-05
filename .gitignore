@@ -2,3 +2,7 @@
 *.bak
 *.local.php
 *.log
+
+inc/.gemeinsamegeschichte-setup.lock
+inc/database.local.php
+inc/.geschichte-*.local.php

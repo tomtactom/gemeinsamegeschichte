@@ -7,3 +7,7 @@ DirectoryIndex index.php
 # Deny nested hidden paths (including .git and .github), preserving ACME challenges.
 RewriteEngine On
 RewriteRule "(^|/)\\.(?!well-known(?:/|$))" - [F,NC]
+
+<FilesMatch "(?i)\\.local\\.php$">
+    Require all denied
+</FilesMatch>

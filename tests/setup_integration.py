@@ -52,8 +52,11 @@ assert "DB-CONNECT" in page
 assert not (private / "gemeinsamegeschichte.php").exists()
 page, url = post(client, "setup.php", page, **fields)
 assert "Installation erfolgreich" in page and "Bereits eingerichtet" in page
-config = private / "gemeinsamegeschichte.php"
+config = (private / "gemeinsamegeschichte.php") if private.is_dir() else private.parent / "httpdocs" / "inc" / "database.local.php"
 assert config.exists() and config.stat().st_mode & 0o777 == 0o600
+if config.name == "database.local.php":
+    body, _ = request(other, "inc/database.local.php", expected=404)
+    assert fields["password"] not in body
 view, _ = request(other, "index.php")
 assert "Migrationstest" in view
 locked, _ = request(other, "setup.php")
