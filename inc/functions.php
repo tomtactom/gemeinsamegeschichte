@@ -75,11 +75,11 @@ function authorized(array $story, string $role): bool {
 }
 
 function can_read(array $story): bool {
-    return !(bool)$story['is_private'] || authorized($story, 'participation') || authorized($story, 'admin');
+    return !(bool)$story['is_private'] || can_write($story);
 }
 
 function can_write(array $story): bool {
-    return authorized($story, 'participation') || authorized($story, 'admin');
+    return authorized($story, 'admin') || authorized($story, 'participation') || open_story_access($story);
 }
 
 // Fixed-window counters are shared across sessions, not stored in client cookies.
@@ -309,8 +309,8 @@ function turn_size(string|int $value): ?int {
     $n = filter_var($value, FILTER_VALIDATE_INT, ['options'=>['min_range'=>1,'max_range'=>20]]);
     return $n === false ? null : $n;
 }
-function has_written(mysqli $db, int $id): bool {
-    return (bool)$db->execute_query('SELECT 1 FROM story_writers WHERE story_id=? AND writer=?', [$id, writer_key()])->fetch_row();
+function has_written(mysqli $db, int $id, ?string $writer = null): bool {
+    return (bool)$db->execute_query('SELECT 1 FROM story_writers WHERE story_id=? AND writer=?', [$id, $writer ?? writer_key()])->fetch_row();
 }
 function service_setting(string $name, string $default = ''): string {
     $env = getenv($name);
@@ -355,16 +355,20 @@ function story_snapshot(mysqli $db, int $id): array {
 function turn_state(array $story): array {
     $read = can_read($story);
     $write = $read && can_write($story);
-    $waiting = $write && $story['last_writer'] === writer_key();
+    $local = local_mode($story);
+    $ready = !$local || ($write && local_ready($story,(int)($story['last_id'] ?? 0)));
+    $waiting = $write && !$local && $story['last_writer'] === writer_key();
     return [
         'read' => $read,
         'title' => $read ? $story['title'] : null,
         'status' => $read ? $story['status'] : null,
         'version' => $read ? (int)($story['last_id'] ?? 0) : null,
-        'last' => $read && $story['status'] !== 'completed' ? ($story['last_sentence'] ?? null) : null,
+        'last' => $read && $ready && $story['status'] !== 'completed' ? ($story['last_sentence'] ?? null) : null,
         'waiting' => $waiting && $story['status'] === 'ongoing',
         'size' => $read ? (int)$story['sentences_per_turn'] : null,
-        'canSubmit' => $write && !$waiting && $story['status'] === 'ongoing',
+        'local' => $read && $local,
+        'handoff' => $read && $local && !$ready && $story['status'] === 'ongoing',
+        'canSubmit' => $write && $ready && !$waiting && $story['status'] === 'ongoing',
     ];
 }
 
@@ -382,4 +386,50 @@ function bounded_https_get(string $url, int $limit, int $seconds): ?string {
 }
 function story_image_source(mysqli $db,int $id): ?array {
     return $db->execute_query('SELECT source_url FROM story_images WHERE story_id=?',[$id])->fetch_assoc() ?: null;
+}
+
+
+function no_participation_password(array $story): bool {
+    return $story['participation_password_hash'] === '';
+}
+function open_story_access(array $story): bool {
+    if (!no_participation_password($story)) return false;
+    if (!$story['is_private']) return true;
+    $key = $story['access_key'] ?? null;
+    $proof = $_SESSION['open_story'][(int)$story['id']] ?? '';
+    return is_string($key) && $key !== '' && is_string($proof) && hash_equals($key,$proof);
+}
+function accept_story_link(array $story): void {
+    $provided = $_GET['key'] ?? null;
+    if (no_participation_password($story) && $story['is_private'] && is_string($provided) &&
+        is_string($story['access_key']) && hash_equals($story['access_key'],$provided)) {
+        $_SESSION['open_story'][(int)$story['id']] = $provided;
+    }
+}
+function share_story_url(array $story): string {
+    $url = story_url((int)$story['id']);
+    if ($story['is_private'] && no_participation_password($story) && can_write($story) && !empty($story['access_key'])) {
+        $url .= '&key='.rawurlencode($story['access_key']);
+    }
+    return $url;
+}
+function local_mode(array $story): bool {
+    return ($story['play_mode'] ?? 'remote') === 'local';
+}
+function local_player_count(string|int $value): ?int {
+    $n = filter_var($value,FILTER_VALIDATE_INT,['options'=>['min_range'=>2,'max_range'=>20]]);
+    return $n === false ? null : $n;
+}
+function local_device_matches(array $story): bool {
+    return local_mode($story) && ($story['local_device'] ?? null) === writer_key();
+}
+function local_seat_writer(array $story,int $seat): string {
+    // Stable logical seats survive an admin-authorized device transfer.
+    return hash('sha256','local-seat:'.$story['id'].':'.$seat);
+}
+function local_ready(array $story,int $version): bool {
+    return local_device_matches($story) && ($_SESSION['local_ready'][(int)$story['id']] ?? null) === $version;
+}
+function contribution_writer(array $story): string {
+    return local_mode($story) ? local_seat_writer($story,(int)$story['local_next']) : writer_key();
 }

@@ -164,3 +164,36 @@ q,_=request(other,path)
 q,_=request(other,"create_story.php")
 request(other,path,{"csrf":token(q),"action":"suggest","suggestion":"Nicht erlaubt"},expected=403)
 print("Variable turns, quoted questions, completion and title perspectives passed")
+
+# Shared device and optional access: secret private link, handoff, separate seats and title suggestions.
+create,_=request(owner,"create_story.php")
+p,url=post(owner,"create_story.php",create,title="Gerätegeschichte",participation_password="",admin_password=ADMIN,
+           is_private="1",play_mode="local",local_count="2",sentences_per_turn="1",participant_finish="1")
+path=url.split("/")[-1].replace("admin.php","story.php")
+link=re.search(r'href="(story\.php\?story_id=\d+&amp;key=[a-f0-9]{64})"',p).group(1).replace("&amp;","&")
+shared=browser(); outsider=browser()
+q,_=request(outsider,path)
+assert "Gerätegeschichte" not in q and "Einladungslink erforderlich" in q
+q,_=request(shared,link)
+assert "Person 1" in q and 'name="sentence"' not in q
+q,_=post(shared,path,q,action="ready")
+assert 'name="sentence"' in q
+q,_=post(shared,path,q,action="add",version=version(q),sentence="Erster geheimer Satz.")
+assert "Person 2" in q and "Erster geheimer Satz." not in q
+state=json.loads(request(shared,path+"&view=state")[0])
+assert state["handoff"] and state["last"] is None
+q,_=post(shared,path,q,action="ready")
+assert "Erster geheimer Satz." in q
+q,_=post(shared,path,q,action="add",version=version(q),sentence="Zweiter Satz.",finish="1")
+assert "Die gemeinsame Geschichte" in q and 'name="seat" value="1"' in q and 'name="seat" value="2"' in q
+q,_=post(shared,path,q,action="suggest",seat="1",suggestion="Erste Perspektive")
+q,_=post(shared,path,q,action="suggest",seat="2",suggestion="Zweite Perspektive")
+assert "Erste Perspektive" in q and "Zweite Perspektive" in q
+print("Shared device handoff, private secret link and per-seat titles passed")
+
+create,_=request(owner,"create_story.php")
+p,url=post(owner,"create_story.php",create,title="Offene Runde",participation_password="",admin_password=ADMIN,play_mode="remote")
+path=url.split("/")[-1].replace("admin.php","story.php")
+p,_=request(browser(),path)
+assert 'name="sentence"' in p and 'name="password"' not in p
+print("Passwordless remote writing passed")

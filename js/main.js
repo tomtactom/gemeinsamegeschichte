@@ -31,6 +31,7 @@ if (live) {
     const conflict = document.getElementById('turn-conflict');
     const accept = document.getElementById('accept-context');
     const reload = document.getElementById('turn-reload');
+    const isLocal = live.dataset.local === '1';
     let currentVersion = Number(live.dataset.version);
     let allowed = !!fields && !fields.disabled;
     let stale = false, sending = false, polling = false, authLost = false;
@@ -92,6 +93,7 @@ if (live) {
     });
     window.addEventListener('pageshow', event => {
         if (event.persisted) {
+            if (isLocal) { location.reload(); return; }
             sending = false;
             updateForm();
             poll();
@@ -112,6 +114,11 @@ if (live) {
             if (!response.ok) throw new Error('state');
             const state = await response.json();
             if (sending) return;
+            if (isLocal && (state.handoff || state.version !== currentVersion || state.status === 'completed')) {
+                last.textContent = '';
+                if (form) { inputs.forEach(input=>{input.value='';}); fields.disabled=true; form.hidden=true; }
+                location.reload(); return;
+            }
             if (form && state.size !== inputs.length && state.status !== 'completed') {
                 allowed = false; authLost = true;
                 updateForm();
@@ -143,6 +150,7 @@ if (live) {
             polling = false;
         }
     }
+    if (isLocal) window.addEventListener('pagehide',()=>{ if (sending) { inputs.forEach(input=>{input.value='';}); last.textContent=''; } });
     updateForm();
     poll();
     setInterval(poll, 3000);
@@ -264,3 +272,11 @@ if (player) {
     audio.addEventListener('ended',()=>{if(active){index++;playPart();}});
     window.addEventListener('pagehide',reset);
 }
+
+const modeOptions = document.querySelectorAll('input[name="play_mode"]');
+const localCountField = document.getElementById('local-count-field');
+if (localCountField && modeOptions.length) {
+    const updateMode = () => { localCountField.hidden = !document.querySelector('input[name="play_mode"][value="local"]').checked; };
+    modeOptions.forEach(input=>input.addEventListener('change',updateMode)); updateMode();
+}
+document.querySelectorAll('[data-confirm]').forEach(button=>button.addEventListener('click',event=>{if(!window.confirm(button.dataset.confirm))event.preventDefault();}));

@@ -5,7 +5,7 @@ declare(strict_types=1);
 function schema_ready(mysqli $db): bool {
     try {
         $db->query('SELECT s.id, s.title, s.participation_password_hash, s.admin_password_hash, s.is_private, s.status,
-            s.max_sentences, s.sentences_per_turn, s.participant_finish, s.use_pixabay, s.last_writer, s.background_image_url, s.created_at, t.id, t.story_id, t.sentence, t.created_at,
+            s.max_sentences, s.sentences_per_turn, s.play_mode, s.local_count, s.local_next, s.local_device, s.access_key, s.participant_finish, s.use_pixabay, s.last_writer, s.background_image_url, s.created_at, t.id, t.story_id, t.sentence, t.created_at,
             r.bucket, r.window_start, r.attempts, w.writer, a.title, i.mime, p.cache_key
             FROM stories s LEFT JOIN sentences t ON t.story_id = s.id LEFT JOIN rate_limits r ON 1 = 0 LEFT JOIN story_writers w ON w.story_id=s.id LEFT JOIN title_suggestions a ON a.story_id=s.id LEFT JOIN story_images i ON i.story_id=s.id LEFT JOIN pixabay_cache p ON 1=0 LIMIT 0');
         return true;
@@ -57,7 +57,7 @@ function ensure_schema(mysqli $db): void {
             if (!isset($columns['last_writer'])) {
                 $db->query('ALTER TABLE stories ADD COLUMN last_writer CHAR(64) CHARACTER SET ascii COLLATE ascii_bin NULL');
             }
-            foreach (['sentences_per_turn'=>'TINYINT UNSIGNED NOT NULL DEFAULT 2', 'participant_finish'=>'BOOLEAN NOT NULL DEFAULT FALSE', 'use_pixabay'=>'BOOLEAN NOT NULL DEFAULT TRUE'] as $name=>$definition) {
+            foreach (['sentences_per_turn'=>'TINYINT UNSIGNED NOT NULL DEFAULT 2', 'participant_finish'=>'BOOLEAN NOT NULL DEFAULT FALSE', 'use_pixabay'=>'BOOLEAN NOT NULL DEFAULT TRUE', 'play_mode'=>"ENUM('remote','local') NOT NULL DEFAULT 'remote'", 'local_count'=>'TINYINT UNSIGNED NOT NULL DEFAULT 2', 'local_next'=>'TINYINT UNSIGNED NOT NULL DEFAULT 1', 'local_device'=>'CHAR(64) CHARACTER SET ascii COLLATE ascii_bin NULL', 'access_key'=>'CHAR(64) CHARACTER SET ascii COLLATE ascii_bin NULL'] as $name=>$definition) {
                 if (!isset($columns[$name])) {
                     $db->query("ALTER TABLE stories ADD COLUMN $name $definition");
                 }

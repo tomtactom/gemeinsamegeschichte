@@ -15,6 +15,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         unset($_SESSION['grants']['admin'][$id]);
         session_regenerate_id(true);
         redirect(story_url($id, true));
+    } elseif ($action === 'reset_device') {
+        if (!authorized($story,'admin') || !local_mode($story)) fail(403,'Verwaltungszugang erforderlich.');
+        $conn->begin_transaction();
+        try {
+            $locked=find_story($conn,$id,true);
+            if (!authorized($locked,'admin') || !local_mode($locked)) { $conn->rollback(); fail(403,'Verwaltungszugang erforderlich.'); }
+            $conn->execute_query('UPDATE stories SET local_device=NULL WHERE id=?',[$id]);
+            $conn->commit();
+        } catch(Throwable $e) { $conn->rollback(); throw $e; }
+        unset($_SESSION['local_ready'][$id]);
+        redirect(story_url($id,true),'Gerätebindung aufgehoben. Das nächste bestätigte Gerät übernimmt.');
     } elseif ($action === 'update') {
         if (!authorized($story, 'admin')) {
             fail(403, 'Admin-Anmeldung erforderlich.');
@@ -70,9 +81,13 @@ page_start($authorized ? 'Verwaltung: ' . $story['title'] : 'Geschichte verwalte
 <section class="panel">
 <h2>Übersicht</h2>
 <p><?= $story['is_private'] ? 'Privat' : 'Öffentlich' ?> · <?= escape(status_label($story['status'])) ?> · <?= contribution_count($conn, $id) ?> gespeicherte Sätze</p>
-<p>Teile den Link und das Teilnahme-Passwort getrennt.</p>
-<div class="inline-actions"><a class="button" href="<?= escape(story_url($id)) ?>">Zur Schreibseite →</a><button type="button" class="button secondary" data-copy-link="<?= escape(story_url($id)) ?>" hidden>Einladungslink kopieren</button></div><p class="hint copy-feedback" role="status"></p>
+<p><?= local_mode($story) ? 'Ein gemeinsames Gerät · '.(int)$story['local_count'].' Personen' : 'Mehrere Geräte · Online-Multiplayer' ?></p>
+<p><?= no_participation_password($story) ? ($story['is_private'] ? 'Der geheime Link gewährt Zugang. Teile ihn nur mit eingeladenen Personen.' : 'Teilnahme ohne Passwort möglich.') : 'Teile den Link und das Teilnahme-Passwort getrennt.' ?></p>
+<div class="inline-actions"><a class="button" href="<?= escape(share_story_url($story)) ?>">Zur Schreibseite →</a><button type="button" class="button secondary" data-copy-link="<?= escape(share_story_url($story)) ?>" hidden>Einladungslink kopieren</button></div><p class="hint copy-feedback" role="status"></p>
 </section>
+<?php if (local_mode($story) && $story['local_device'] !== null): ?>
+<form method="post" class="panel" action="<?= escape(story_url($id,true)) ?>"><?php csrf_field(); ?><input type="hidden" name="action" value="reset_device"><h2>Gemeinsames Gerät wechseln</h2><p class="hint">Bei Geräte- oder Sitzungsverlust kannst du die Bindung aufheben. Beiträge, Reihenfolge und Titelperspektiven bleiben erhalten.</p><button class="secondary" type="submit" data-confirm="Gerätebindung aufheben?">Gerätebindung aufheben</button></form>
+<?php endif; ?>
 <form method="post" action="<?= escape(story_url($id, true)) ?>" class="panel">
 <?php csrf_field(); ?><input type="hidden" name="action" value="update">
 <label for="title">Titel</label>

@@ -51,3 +51,12 @@ foreach (['Ein Satz.', '„Kommst du mit?“, fragte sie.', '„Hallo!“, rief 
 foreach (['', 'Kein Ende', 'Zwei. Sätze.', 'Zwei.Sätze.', 'Wirklich?', 'Hallo!', '„Offen. ', '...', str_repeat('ä', 300) . '.'] as $s) {
     check(turn_sentence($s) === null, 'Invalid turn sentence: ' . $s);
 }
+
+check(local_player_count('2')===2 && local_player_count('20')===20 && local_player_count('1')===null, 'Local seat count');
+$open=['id'=>9,'is_private'=>0,'participation_password_hash'=>'','admin_password_hash'=>'hash'];
+check(can_write($open), 'Public passwordless writing');
+$open['is_private']=1; $open['access_key']=str_repeat('a',64);
+check(!can_read($open), 'Private link requires secret');
+$_GET['key']=$open['access_key']; accept_story_link($open);
+check(can_read($open) && can_write($open), 'Secret link permits access');
+unset($_GET['key']);

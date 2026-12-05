@@ -4,28 +4,35 @@ require_once __DIR__ . '/inc/bootstrap.php';
 $title = '';
 $private = false;
 $size = 2; $finish = false; $pixabay = true;
+$mode='remote'; $localCount=2; $noPassword=false;
 $error = '';
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     rate_limit($conn, 'create', 10);
     $title = trim(input('title'));
     $participant = input('participation_password');
+    $noPassword = $participant === '';
+    $mode = input('play_mode') ?: 'remote';
+    $localCount = local_player_count(input('local_count') ?: '2');
     $admin = input('admin_password');
     $private = input('is_private') === '1';
     $size = turn_size(input('sentences_per_turn') ?: '2');
     $finish = input('participant_finish') === '1';
     $pixabay = input('use_pixabay') === '1';
-    if ($size === null) {
+    if (!in_array($mode,['local','remote'],true) || $localCount === null) {
+        $error = 'Wähle einen Spielmodus und 2 bis 20 Personen.';
+    } elseif ($size === null) {
         $error = 'Wähle zwischen 1 und 20 Sätzen pro Zug.';
     } elseif (!valid_title($title)) {
         $error = 'Der Titel enthält 1 bis 255 Zeichen.';
-    } elseif (!valid_new_password($participant) || !valid_new_password($admin)) {
-        $error = 'Gib für Teilnahme und Verwaltung jeweils ein Passwort ein.';
+    } elseif ((!$noPassword && !valid_new_password($participant)) || !valid_new_password($admin)) {
+        $error = 'Gib ein gültiges Verwaltungs-Passwort ein.';
     } elseif ($participant === $admin) {
         $error = 'Wähle zwei unterschiedliche Passwörter.';
     } else {
-        $ph = hash_story_password($participant);
+        $ph = $noPassword ? '' : hash_story_password($participant);
+        $accessKey = $private && $noPassword ? bin2hex(random_bytes(32)) : null;
         $ah = hash_story_password($admin);
-        $conn->execute_query('INSERT INTO stories (title, participation_password_hash, admin_password_hash, is_private, sentences_per_turn, participant_finish, use_pixabay) VALUES (?, ?, ?, ?, ?, ?, ?)', [$title, $ph, $ah, (int)$private, $size, (int)$finish, (int)$pixabay]);
+        $conn->execute_query('INSERT INTO stories (title, participation_password_hash, admin_password_hash, is_private, sentences_per_turn, participant_finish, use_pixabay, play_mode, local_count, access_key) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', [$title, $ph, $ah, (int)$private, $size, (int)$finish, (int)$pixabay, $mode, $localCount, $accessKey]);
         $id = (int)$conn->insert_id;
         $story = find_story($conn, $id);
         grant($story, 'admin');
@@ -41,21 +48,27 @@ page_start('Neue Geschichte');
 <h2>1. Die Idee</h2>
 <label for="title">Titel</label>
 <input id="title" name="title" required maxlength="255" placeholder="z. B. Der Schlüssel im Regen" value="<?= escape($title) ?>">
-<h2>2. Eure Zugänge</h2>
-<label for="participation">Teilnahme-Passwort</label>
-<p class="hint">Damit können eingeladene Personen schreiben.</p>
-<input id="participation" name="participation_password" type="password" required autocomplete="new-password">
+<h2>2. Wie spielt ihr?</h2>
+<div class="visibility-options play-options">
+<label class="choice"><input type="radio" name="play_mode" value="local" <?= $mode==='local'?'checked':'' ?>><span><strong>An einem Gerät</strong><small>Reicht das Gerät nach jedem Zug weiter. Der nächste Satz erscheint erst nach der Übergabe.</small></span></label>
+<label class="choice"><input type="radio" name="play_mode" value="remote" <?= $mode==='remote'?'checked':'' ?>><span><strong>An mehreren Geräten</strong><small>Jede Person öffnet den Einladungslink auf dem eigenen Gerät.</small></span></label>
+</div>
+<div id="local-count-field"><label for="local-count">Anzahl der Personen am gemeinsamen Gerät</label><input id="local-count" name="local_count" type="number" min="2" max="20" required value="<?= escape($localCount ?? 2) ?>"><p class="hint">Die Reihenfolge bleibt gleich: Person 1, Person 2 usw.</p></div>
+<h2>3. Eure Zugänge</h2>
+<label for="participation">Teilnahme-Passwort (optional)</label>
+<p class="hint">Leer lassen für einen Zugang ohne Passwort. Bei privaten Geschichten erhältst du dann einen geheimen Einladungslink.</p>
+<input id="participation" name="participation_password" type="password" autocomplete="new-password">
 <label for="admin">Verwaltungs-Passwort</label>
 <p class="hint">Damit kannst du die Geschichte verwalten und abschließen.</p>
 <input id="admin" name="admin_password" type="password" required autocomplete="new-password">
 <p class="hint">Auch ein Zeichen ist möglich. Verwende unterschiedliche Passwörter. Für private Geschichten und die Verwaltung bieten längere Passwörter mehr Schutz.</p>
 <p id="password-match" class="error" hidden>Die beiden Passwörter sind identisch.</p>
-<h2>3. Sichtbarkeit</h2>
+<h2>4. Sichtbarkeit</h2>
 <div class="visibility-options">
-<label class="choice"><input type="radio" name="is_private" value="0" <?= !$private ? 'checked' : '' ?>><span><strong>Öffentlich</strong><small>In der Übersicht sichtbar; Schreiben mit Passwort.</small></span></label>
-<label class="choice"><input type="radio" name="is_private" value="1" <?= $private ? 'checked' : '' ?>><span><strong>Privat</strong><small>Nur über Link und Passwort lesbar.</small></span></label>
+<label class="choice"><input type="radio" name="is_private" value="0" <?= !$private ? 'checked' : '' ?>><span><strong>Öffentlich</strong><small>In der Übersicht sichtbar; Schreiben mit oder ohne Teilnahme-Passwort.</small></span></label>
+<label class="choice"><input type="radio" name="is_private" value="1" <?= $private ? 'checked' : '' ?>><span><strong>Privat</strong><small>Nicht in der Übersicht; Zugang mit Passwort oder geheimem Einladungslink.</small></span></label>
 </div>
-<h2>4. Spielregeln</h2>
+<h2>5. Spielregeln</h2>
 <label for="turn-size">Sätze pro Zug</label><input id="turn-size" name="sentences_per_turn" type="number" min="1" max="20" required value="<?= escape($size ?? 2) ?>">
 <label class="check"><input type="checkbox" name="participant_finish" value="1" <?= $finish ? 'checked' : '' ?>> Teilnehmende dürfen mit ihrem Zug die Geschichte abschließen.</label>
 <label class="check"><input type="checkbox" name="use_pixabay" value="1" <?= $pixabay ? 'checked' : '' ?>> Passendes Pixabay-Bild im Finale suchen (nur öffentlich, falls eingerichtet).</label>
