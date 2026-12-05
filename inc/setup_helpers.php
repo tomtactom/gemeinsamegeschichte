@@ -2,7 +2,11 @@
 declare(strict_types=1);
 
 // Browser-only first installation: anyone with access before installation can claim it.
-// Restrict connections to local MySQL and never overwrite an existing configuration.
+// Accept literal IP addresses and localhost on the MySQL port only; never overwrite existing configuration.
+function setup_valid_host(string $host): bool {
+    return strtolower($host) === 'localhost' || filter_var($host, FILTER_VALIDATE_IP) !== false;
+}
+
 function setup_external_environment(): bool {
     foreach (['STORY_CONFIG_FILE','STORY_DB_HOST','STORY_DB_PORT','STORY_DB_USER','STORY_DB_NAME','STORY_DB_PASSWORD'] as $name) {
         $value = getenv($name);

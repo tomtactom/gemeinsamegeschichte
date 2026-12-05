@@ -28,3 +28,11 @@ check(can_read($story) && can_write($story), 'Authorized participant');
 $story['participation_password_hash'] = 'changed';
 check(!can_read($story), 'Changed password revokes grant');
 echo "Unit tests passed\n";
+
+require_once __DIR__ . '/../inc/setup_helpers.php';
+foreach (['localhost','127.0.0.1','192.0.2.10','2001:db8::1','::1'] as $host) {
+    if (!setup_valid_host($host)) { throw new RuntimeException('Valid database host rejected'); }
+}
+foreach (['https://192.0.2.10','192.0.2.10:3306','example.com','999.0.0.1','p:localhost',''] as $host) {
+    if (setup_valid_host($host)) { throw new RuntimeException('Invalid database host accepted'); }
+}

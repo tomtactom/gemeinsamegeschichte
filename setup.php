@@ -32,7 +32,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $password = input('password');
         $pixabay = trim(input('pixabay'));
         $port = filter_var($fields['port'], FILTER_VALIDATE_INT, ['options'=>['min_range'=>1,'max_range'=>65535]]);
-        if (!in_array($fields['host'], ['localhost', '127.0.0.1', '::1'], true) || $port !== 3306
+        if (!setup_valid_host($fields['host']) || $port !== 3306
             || $fields['name'] === '' || strlen($fields['name']) > 64 || $fields['user'] === '' || strlen($fields['user']) > 128
             || strlen($password) > 1024 || strlen($pixabay) > 256 || input('backup') !== '1') {
             $error = 'Prüfe die Datenbankangaben und bestätige den Hinweis zur Datensicherung.';
@@ -95,8 +95,8 @@ page_start('Einrichtungsassistent');
 <p>Öffne in Plesk den Bereich <strong>Datenbanken</strong>. Wähle die bisherige Datenbank aus, um vorhandene Geschichten zu erhalten. Für eine neue Installation lege dort über „Datenbank hinzufügen“ eine Datenbank und einen Datenbankbenutzer an.</p>
 <?php csrf_field(); ?>
 <input type="hidden" name="action" value="install">
-<label for="host">Datenbankserver</label><select id="host" name="host"><?php foreach (['localhost','127.0.0.1','::1'] as $host): ?><option value="<?= escape($host) ?>" <?= $fields['host'] === $host ? 'selected' : '' ?>><?= escape($host) ?></option><?php endforeach; ?></select>
-<p class="hint">Für die Browserinstallation stehen lokale Datenbankserver zur Verfügung. Externe Datenbanken können über die Serverkonfiguration eingebunden werden.</p>
+<label for="host">Datenbankserver</label><input id="host" name="host" type="text" value="<?= escape($fields['host']) ?>" required maxlength="45" placeholder="localhost oder IP-Adresse" autocomplete="off" spellcheck="false" autocapitalize="off">
+<p class="hint">Gib localhost oder eine IPv4-/IPv6-Adresse ohne Protokoll und ohne Port ein. Der Datenbankserver benötigt eine erreichbare MySQL-Verbindung auf Port 3306.</p>
 <label for="port">Port</label><input id="port" name="port" type="number" min="3306" max="3306" value="3306" readonly required>
 <label for="name">Datenbankname</label><input id="name" name="name" value="<?= escape($fields['name']) ?>" required maxlength="64">
 <label for="user">Datenbankbenutzer</label><input id="user" name="user" value="<?= escape($fields['user']) ?>" required maxlength="128" autocomplete="off">

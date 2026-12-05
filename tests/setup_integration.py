@@ -42,6 +42,7 @@ else:
 
 assert url.endswith("setup.php")
 assert "Datenbank verbinden" in page
+assert '<input id="host" name="host" type="text"' in page
 request(client, "setup.php", {"action": "install"}, 403)
 fields = {"action":"install", "host":os.environ["STORY_DB_HOST"],
           "port":os.environ["STORY_DB_PORT"], "name":os.environ["STORY_DB_NAME"],
