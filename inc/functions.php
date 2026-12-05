@@ -235,3 +235,51 @@ function error_notice(string $error): void {
         echo '<p class="error" role="alert">' . escape($error) . '</p>';
     }
 }
+
+
+// Stable for this browser session, including login/logout session-ID rotation.
+function writer_key(): string {
+    $_SESSION['writer_key'] ??= bin2hex(random_bytes(32));
+    return hash('sha256', $_SESSION['writer_key']);
+}
+
+// One field represents one explicitly closed sentence. Decimal dots and a
+// small set of common German abbreviations are allowed inside the sentence.
+function turn_sentence(string $text): ?string {
+    $text = trim(preg_replace('/\s+/u', ' ', $text) ?? '');
+    if (mb_strlen($text, 'UTF-8') > 300 ||
+        !preg_match('/^(.+?)[.!?…]+["»”’)\x27\]]*$/u', $text, $match) ||
+        !preg_match('/[\p{L}\p{N}]/u', $match[1])) {
+        return null;
+    }
+    $body = preg_replace('/(?<=\d)\.(?=\d)|\b(?:Dr|Prof|bzw|ca|usw|z|B|d|h|u|a)\.(?=\s|$)/u', '', $match[1]);
+    return $body !== null && !preg_match('/[.!?…]/u', $body) ? $text : null;
+}
+
+// A single consistent database snapshot for both page rendering and polling.
+// The full story is never included in the live state response.
+function story_snapshot(mysqli $db, int $id): array {
+    $row = $db->execute_query('SELECT s.*, t.id AS last_id, t.sentence AS last_sentence
+        FROM stories s LEFT JOIN sentences t ON t.id = (
+            SELECT x.id FROM sentences x WHERE x.story_id = s.id ORDER BY x.id DESC LIMIT 1
+        ) WHERE s.id = ?', [$id])->fetch_assoc();
+    if (!$row) {
+        fail(404, 'Geschichte nicht gefunden.');
+    }
+    return $row;
+}
+
+function turn_state(array $story): array {
+    $read = can_read($story);
+    $write = $read && can_write($story);
+    $waiting = $write && $story['last_writer'] === writer_key();
+    return [
+        'read' => $read,
+        'title' => $read ? $story['title'] : null,
+        'status' => $read ? $story['status'] : null,
+        'version' => $read ? (int)($story['last_id'] ?? 0) : null,
+        'last' => $read && $story['status'] !== 'completed' ? ($story['last_sentence'] ?? null) : null,
+        'waiting' => $waiting && $story['status'] === 'ongoing',
+        'canSubmit' => $write && !$waiting && $story['status'] === 'ongoing',
+    ];
+}

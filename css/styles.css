@@ -31,3 +31,18 @@ footer{padding:1rem;text-align:center;border-top:1px solid var(--line)}
 @media(max-width:35rem){main{padding:1rem}nav{align-items:flex-start;flex-direction:column}}
 
 .setup-shell{max-width:49rem;margin:auto}.setup-shell .panel{max-width:none}.setup-checks{padding-left:1.4rem}.setup-code{display:block;max-width:100%;overflow-wrap:anywhere;user-select:all;padding:.8rem;background:#eef3f8;border:1px solid var(--line);border-radius:.35rem;color:var(--ink)}details{padding:.75rem;border:1px solid var(--line);border-radius:.35rem}summary{cursor:pointer;font-weight:600}details input{margin-top:.5rem}
+
+[hidden]{display:none!important}
+.context-panel,.turn-form{max-width:42rem}
+.context-panel{border-left:4px solid var(--brand);background:linear-gradient(120deg,#fff,#edf4fa)}
+.eyebrow{font-size:.8rem;text-transform:uppercase;letter-spacing:.08em;font-weight:650;color:var(--muted);margin:0}
+.context-panel h2{margin:.5rem 0}
+.last-sentence{font:1.28rem/1.65 Georgia,serif;margin:.7rem 0}
+.turn-form h2,.turn-form p{margin:0}
+.turn-form fieldset{border:0;padding:0;margin:0;min-width:0;display:grid;gap:.55rem}
+.turn-form legend{padding:0 0 .7rem}
+.turn-form textarea{min-height:5rem}
+.turn-progress{font-weight:650;color:var(--brand)}
+.sentence-feedback[data-ready="true"]{color:#21613b}
+button:disabled,fieldset:disabled textarea{opacity:.65;cursor:not-allowed}
+.turn-form button{margin-top:.4rem}

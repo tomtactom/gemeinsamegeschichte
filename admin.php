@@ -21,7 +21,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
         $title = trim(input('title'));
         $rawMax = trim(input('max_sentences'));
-        $max = $rawMax === '' ? null : filter_var($rawMax, FILTER_VALIDATE_INT, ['options'=>['min_range'=>1,'max_range'=>2147483647]]);
+        $max = $rawMax === '' ? null : filter_var($rawMax, FILTER_VALIDATE_INT, ['options'=>['min_range'=>2,'max_range'=>2147483647]]);
         $requested = input('status');
         if (!valid_title($title) || $max === false || !in_array($requested, ['ongoing','locked','completed'], true)) {
             $error = 'Prüfe Titel, Beitragsgrenze und Status.';
@@ -66,16 +66,16 @@ page_start($authorized ? 'Verwaltung: ' . $story['title'] : 'Geschichte verwalte
 <?php else: ?>
 <section class="panel">
 <h2>Übersicht</h2>
-<p><?= $story['is_private'] ? 'Privat' : 'Öffentlich' ?> · <?= escape(status_label($story['status'])) ?> · <?= contribution_count($conn, $id) ?> Beiträge</p>
+<p><?= $story['is_private'] ? 'Privat' : 'Öffentlich' ?> · <?= escape(status_label($story['status'])) ?> · <?= contribution_count($conn, $id) ?> gespeicherte Sätze</p>
 <p>Teile den <a href="<?= escape(story_url($id)) ?>">Link zur Geschichte</a> und das Teilnahme-Passwort getrennt.</p>
 </section>
 <form method="post" action="<?= escape(story_url($id, true)) ?>" class="panel">
 <?php csrf_field(); ?><input type="hidden" name="action" value="update">
 <label for="title">Titel</label>
 <input id="title" name="title" maxlength="255" required value="<?= escape($story['title']) ?>">
-<label for="max">Maximale Anzahl von Beiträgen</label>
-<input id="max" type="number" name="max_sentences" min="1" max="2147483647" value="<?= escape($story['max_sentences']) ?>">
-<p class="hint">Leer lassen für unbegrenzt. Beim Erreichen der Grenze wird die Geschichte abgeschlossen.</p>
+<label for="max">Maximale Anzahl von Sätzen</label>
+<input id="max" type="number" name="max_sentences" min="2" max="2147483647" value="<?= escape($story['max_sentences']) ?>">
+<p class="hint">Leer lassen für unbegrenzt. Wähle möglichst eine gerade Satzanzahl. Ein Zug umfasst zwei Sätze; bei einer ungeraden Grenze endet die Geschichte nach dem vollständigen Zug.</p>
 <label for="status">Status</label>
 <select id="status" name="status">
 <?php foreach (['ongoing','locked','completed'] as $status): ?>

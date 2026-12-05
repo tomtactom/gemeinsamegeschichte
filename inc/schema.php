@@ -5,7 +5,7 @@ declare(strict_types=1);
 function schema_ready(mysqli $db): bool {
     try {
         $db->query('SELECT s.id, s.title, s.participation_password_hash, s.admin_password_hash, s.is_private, s.status,
-            s.max_sentences, s.background_image_url, s.created_at, t.id, t.story_id, t.sentence, t.created_at,
+            s.max_sentences, s.last_writer, s.background_image_url, s.created_at, t.id, t.story_id, t.sentence, t.created_at,
             r.bucket, r.window_start, r.attempts
             FROM stories s LEFT JOIN sentences t ON t.story_id = s.id LEFT JOIN rate_limits r ON 1 = 0 LIMIT 0');
         return true;
@@ -53,6 +53,9 @@ function ensure_schema(mysqli $db): void {
             }
             if (!isset($columns['background_image_url'])) {
                 $db->query('ALTER TABLE stories ADD COLUMN background_image_url VARCHAR(2048) NULL');
+            }
+            if (!isset($columns['last_writer'])) {
+                $db->query('ALTER TABLE stories ADD COLUMN last_writer CHAR(64) CHARACTER SET ascii COLLATE ascii_bin NULL');
             }
             if (!schema_ready($db)) {
                 throw new StartupException('DB-SCHEMA', 'Die vorhandene Datenbankstruktur benötigt eine manuelle Migration.');

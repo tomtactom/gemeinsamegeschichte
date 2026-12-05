@@ -2,6 +2,7 @@
 import http.cookiejar
 import re
 import time
+import json
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -28,6 +29,9 @@ def request(client, path, data=None, expected=200):
 
 def token(html):
     return re.search(r'name="csrf" value="([a-f0-9]{64})"', html).group(1)
+
+def version(page):
+    return re.search(r'name="version" value="(\d+)"', page).group(1)
 
 def post(client, path, page, **fields):
     return request(client, path, {"csrf": token(page), **fields})
@@ -60,14 +64,15 @@ request(guest, story_path, {"csrf": token(private_page), "action": "add",
 page, _ = post(owner, admin_path, page, action="update", title=title,
                max_sentences="2", status="locked")
 locked, _ = request(owner, story_path)
-assert 'name="sentence"' not in locked
+assert 'id="turn-fields" disabled' in locked
 page, _ = post(owner, admin_path, page, action="update", title=title,
                max_sentences="2", status="ongoing")
 guest_page, _ = post(guest, story_path, private_page, action="login", password=PART)
 assert 'name="sentence"' in guest_page
-guest_page, _ = post(guest, story_path, guest_page, action="add", sentence="Erster Beitrag!")
-assert "Erster Beitrag!" in guest_page
-guest_page, _ = post(guest, story_path, guest_page, action="add", sentence="Zweiter Beitrag")
+request(guest, story_path, {"csrf": token(guest_page), "action":"add", "version":version(guest_page),
+                           "sentence":"Erster. Dritter.", "sentence2":"Zweiter Beitrag."}, expected=422)
+guest_page, _ = post(guest, story_path, guest_page, action="add", version=version(guest_page),
+                     sentence="Erster Beitrag!", sentence2="Zweiter Beitrag.")
 assert "Die gemeinsame Geschichte" in guest_page
 assert "Erster Beitrag!" in guest_page and "Zweiter Beitrag." in guest_page
 anonymous = browser()
@@ -84,7 +89,7 @@ request(anonymous, admin_path, {"csrf": token(admin_login), "action": "login",
                                "admin_password": ADMIN}, expected=429)
 print("HTTP integration checks passed")
 
-# Test parallel submissions from distinct sessions at a one-contribution limit.
+# Test parallel submissions, stale turns, hidden history and session handoff.
 from concurrent.futures import ThreadPoolExecutor
 create, _ = request(owner, "create_story.php")
 public_admin, url = post(owner, "create_story.php", create, title="Öffentliche Geschichte",
@@ -92,7 +97,7 @@ public_admin, url = post(owner, "create_story.php", create, title="Öffentliche 
 public_admin_path = url.split("/")[-1]
 public_story_path = public_admin_path.replace("admin.php", "story.php")
 post(owner, public_admin_path, public_admin, action="update", title="Öffentliche Geschichte",
-     max_sentences="1", status="ongoing")
+     max_sentences="6", status="ongoing")
 first, second = browser(), browser()
 first_page, _ = request(first, public_story_path)
 second_page, _ = request(second, public_story_path)
@@ -103,7 +108,8 @@ second_page, _ = post(second, public_story_path, second_page, action="login", pa
 def race(client, page, sentence):
     try:
         response = client.open(BASE + public_story_path, data=urllib.parse.urlencode({
-            "csrf": token(page), "action": "add", "sentence": sentence
+            "csrf": token(page), "action": "add", "version":version(page),
+            "sentence": sentence + ".", "sentence2": "Nur der zweite Satz."
         }).encode(), timeout=10)
     except urllib.error.HTTPError as error:
         response = error
@@ -115,6 +121,25 @@ with ThreadPoolExecutor(max_workers=2) as pool:
     b = pool.submit(race, second, second_page, "Paralleler Beitrag B")
     assert sorted([a.result(), b.result()]) == [200, 409]
 public_view, _ = request(browser(), public_story_path)
-assert "Die gemeinsame Geschichte" in public_view
-assert ("Paralleler Beitrag A." in public_view) != ("Paralleler Beitrag B." in public_view)
-print("Concurrent contribution checks passed")
+assert "Die gemeinsame Geschichte" not in public_view
+assert "Paralleler Beitrag" not in public_view and "Nur der zweite Satz." in public_view
+first_page, _ = request(first, public_story_path)
+second_page, _ = request(second, public_story_path)
+first_state = json.loads(request(first, public_story_path + "&view=state")[0])
+second_state = json.loads(request(second, public_story_path + "&view=state")[0])
+assert first_state["canSubmit"] != second_state["canSubmit"]
+assert first_state["last"] == second_state["last"] == "Nur der zweite Satz."
+assert "Paralleler Beitrag" not in str(first_state)
+winner, loser, win_page, lose_page = (first, second, first_page, second_page) if first_state["waiting"] else (second, first, second_page, first_page)
+request(winner, public_story_path, {"csrf":token(win_page), "action":"add", "version":version(win_page),
+                                    "sentence":"Verboten.", "sentence2":"Noch einmal."}, expected=409)
+lose_page, _ = post(loser, public_story_path, lose_page, action="add", version=version(lose_page),
+                     sentence="Versteckter dritter Satz.", sentence2="Vierter Satz.")
+assert "Versteckter dritter Satz." not in lose_page and "Vierter Satz." in lose_page
+win_page, _ = request(winner, public_story_path)
+win_page, _ = post(winner, public_story_path, win_page, action="add", version=version(win_page),
+                    sentence="Fünfter Satz.", sentence2="Sechster Satz.")
+assert "Die gemeinsame Geschichte" in win_page
+assert "Versteckter dritter Satz." in win_page and "Sechster Satz." in win_page
+assert ("Paralleler Beitrag A." in win_page) != ("Paralleler Beitrag B." in win_page)
+print("Concurrent two-sentence turns and hidden history checks passed")

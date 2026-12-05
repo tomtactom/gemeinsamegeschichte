@@ -36,3 +36,10 @@ foreach (['localhost','127.0.0.1','192.0.2.10','2001:db8::1','::1'] as $host) {
 foreach (['https://192.0.2.10','192.0.2.10:3306','example.com','999.0.0.1','p:localhost',''] as $host) {
     if (setup_valid_host($host)) { throw new RuntimeException('Invalid database host accepted'); }
 }
+
+foreach (['Ein Satz.', 'Wirklich?!', 'Dr. Müller zählt 3.14 Euro.', 'Das ist z. B. möglich.'] as $s) {
+    check(turn_sentence($s) === $s, 'Valid turn sentence: ' . $s);
+}
+foreach (['', 'Kein Ende', 'Zwei. Sätze.', 'Zwei.Sätze.', '...', str_repeat('ä', 300) . '.'] as $s) {
+    check(turn_sentence($s) === null, 'Invalid turn sentence: ' . $s);
+}

@@ -7,6 +7,7 @@ CREATE TABLE IF NOT EXISTS stories (
     is_private BOOLEAN NOT NULL DEFAULT FALSE,
     status ENUM('ongoing','completed','locked') NOT NULL DEFAULT 'ongoing',
     max_sentences INT NULL,
+    last_writer CHAR(64) CHARACTER SET ascii COLLATE ascii_bin NULL,
     background_image_url VARCHAR(2048) NULL,
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

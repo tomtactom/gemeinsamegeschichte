@@ -8,7 +8,7 @@ $result = $conn->query('SELECT id, title, status FROM stories WHERE is_private =
 page_start('Alle Geschichten');
 ?>
 <h1>Gemeinsam Geschichten schreiben</h1>
-<p>Öffentliche Geschichten entdecken oder über einen persönlichen Link an einer privaten Geschichte teilnehmen.</p>
+<p>Zwei Sätze pro Zug. Du kennst nur den Titel und den letzten Satz. Dann übernimmt eine andere Person. Erst am Ende lest ihr die ganze Geschichte gemeinsam.</p>
 <p><a class="button" href="create_story.php">Neue Geschichte erstellen</a></p>
 <h2>Öffentliche Geschichten</h2>
 <?php if (!$result->num_rows): ?>
