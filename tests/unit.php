@@ -86,7 +86,7 @@ $attempts=[];
 check($audio==='MP3'&&$profile[0]==='available'&&count($attempts)===2,'Automatically recover missing voice');
 $attempts=0;
 [$audio,$err]=eleven_generate('Hallo.','voice','eleven_multilingual_v2',function()use(&$attempts){$attempts++;return [400,'application/json','{"detail":{"status":"quota_exceeded","message":"DO NOT SHOW SECRET"}}'];},fn()=>[]);
-check($audio===null&&$attempts===1&&str_contains($err,'Kontingent')&&!str_contains($err,'SECRET'),'Stop on quota and redact upstream text');
+check($audio===null&&$attempts===1&&str_contains($err,'Freikontingent')&&!str_contains($err,'SECRET'),'Stop on quota and redact upstream text');
 check(eleven_available_voices(['voices'=>[['voice_id'=>'personal','category'=>'cloned'],['voice_id'=>'stock','category'=>'premade']]])===['stock'],'Never select cloned voice automatically');
 check(audio_cache_key('v','Text.','eleven_flash_v2_5','a')!==audio_cache_key('v','Text.','eleven_multilingual_v2','a'),'Model isolation');
 
