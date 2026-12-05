@@ -1,0 +1,66 @@
+<?php
+declare(strict_types=1);
+
+// A cheap readiness probe avoids DDL on ordinary requests. All names are static.
+function schema_ready(mysqli $db): bool {
+    try {
+        $db->query('SELECT s.id, s.title, s.participation_password_hash, s.admin_password_hash, s.is_private, s.status,
+            s.max_sentences, s.background_image_url, s.created_at, t.id, t.story_id, t.sentence, t.created_at,
+            r.bucket, r.window_start, r.attempts
+            FROM stories s LEFT JOIN sentences t ON t.story_id = s.id LEFT JOIN rate_limits r ON 1 = 0 LIMIT 0');
+        return true;
+    } catch (mysqli_sql_exception $e) {
+        if (!in_array($e->getCode(), [1054, 1146], true)) {
+            throw $e;
+        }
+        return false;
+    }
+}
+
+// Additive deployment repair only: never drop tables, remove data or change existing column types.
+function ensure_schema(mysqli $db): void {
+    try {
+        if (schema_ready($db)) {
+            return;
+        }
+        $database = $db->query('SELECT DATABASE() AS db')->fetch_assoc()['db'];
+        $lock = hash('sha256', 'gemeinsamegeschichte.schema.' . $database);
+        $acquired = $db->execute_query('SELECT GET_LOCK(?, 10) AS acquired', [$lock])->fetch_assoc()['acquired'];
+        if ((int)$acquired !== 1) {
+            throw new StartupException('DB-SCHEMA-BUSY', 'Die Datenbank wird gerade aktualisiert. Lade die Seite erneut.');
+        }
+        try {
+            if (schema_ready($db)) {
+                return;
+            }
+            $sql = file_get_contents(__DIR__ . '/../sql/schema.sql');
+            if ($sql === false) {
+                throw new StartupException('DB-SCHEMA', 'Die Datenbankmigration fehlt im Deployment.');
+            }
+            $db->multi_query($sql);
+            do {
+                if ($result = $db->store_result()) {
+                    $result->free();
+                }
+            } while ($db->more_results() && $db->next_result());
+            $columns = [];
+            $result = $db->query('SHOW COLUMNS FROM stories');
+            while ($row = $result->fetch_assoc()) {
+                $columns[$row['Field']] = true;
+            }
+            if (!isset($columns['max_sentences'])) {
+                $db->query('ALTER TABLE stories ADD COLUMN max_sentences INT NULL');
+            }
+            if (!isset($columns['background_image_url'])) {
+                $db->query('ALTER TABLE stories ADD COLUMN background_image_url VARCHAR(2048) NULL');
+            }
+            if (!schema_ready($db)) {
+                throw new StartupException('DB-SCHEMA', 'Die vorhandene Datenbankstruktur benötigt eine manuelle Migration.');
+            }
+        } finally {
+            $db->execute_query('SELECT RELEASE_LOCK(?)', [$lock]);
+        }
+    } catch (mysqli_sql_exception $e) {
+        throw new StartupException('DB-SCHEMA', 'Die Datenbankstruktur konnte nicht aktualisiert werden. Prüfe die Datenbankrechte oder führe die CLI-Migration aus.', $e);
+    }
+}

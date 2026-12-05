@@ -2,13 +2,21 @@
 declare(strict_types=1);
 require_once __DIR__ . '/functions.php';
 require_once __DIR__ . '/db_connect.php';
+require_once __DIR__ . '/schema.php';
 
 ini_set('display_errors', '0');
 ini_set('log_errors', '1');
 set_exception_handler(static function(Throwable $e): void {
-    error_log('Geschichtenplattform: ' . get_class($e) . ' at ' . basename($e->getFile()) . ':' . $e->getLine());
+    if ($e instanceof StartupException) {
+        $cause = $e->getPrevious();
+        error_log('Geschichtenplattform startup: ' . $e->diagnostic . ($cause ? ' [' . get_class($cause) . ':' . $cause->getCode() . ']' : ''));
+        if (!headers_sent()) {
+            fail(503, $e->getMessage() . ' (Fehlercode: ' . $e->diagnostic . ')');
+        }
+    }
+    error_log('Geschichtenplattform: ' . get_class($e) . ' code=' . $e->getCode() . ' at ' . basename($e->getFile()) . ':' . $e->getLine());
     if (!headers_sent()) {
-        fail(500, 'Ein interner Fehler ist aufgetreten.');
+        fail(500, 'Ein interner Fehler ist aufgetreten. (Fehlercode: APP-500)');
     }
     exit;
 });
@@ -45,3 +53,4 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     csrf_check();
 }
 $conn = connect_database();
+ensure_schema($conn);

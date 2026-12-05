@@ -46,6 +46,7 @@ jobs:
           php tests/unit.php
       - name: Migration and HTTP integration
         run: |
+          php tests/legacy_setup.php
           php sql/migrate.php
           php sql/migrate.php
           PHP_CLI_SERVER_WORKERS=4 php -S 127.0.0.1:8080 > /tmp/story-test-server.log 2>&1 &

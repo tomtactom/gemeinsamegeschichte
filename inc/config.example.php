@@ -1,0 +1,9 @@
+<?php
+// Copy to ../private/gemeinsamegeschichte.php relative to the webroot, never commit real credentials.
+return [
+    'STORY_DB_HOST' => 'localhost',
+    'STORY_DB_PORT' => '3306',
+    'STORY_DB_NAME' => 'DATENBANKNAME',
+    'STORY_DB_USER' => 'DATENBANKBENUTZER',
+    'STORY_DB_PASSWORD' => 'DATENBANKPASSWORT',
+];
