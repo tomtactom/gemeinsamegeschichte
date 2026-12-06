@@ -71,10 +71,15 @@ v=field(p,'version');seat=field(p,'seat_token')
 p=post(a,path,p,action='decision_vote',version=v,seat_token=seat,choice='1')[0]
 assert state(a,path)['decisionProgress']['submitted']==1
 post(a,path,p,expected=409,action='decision_vote',version=v,seat_token=seat,choice='2')
-p=post(a,path,p,action='decision_vote',version=v,seat_token=field(p,'seat_token'),choice='2')[0]
-assert state(a,path)['status']=='ongoing' and state(a,path)['handoff']
-p=post(a,path,p,action='ready')[0]
-assert state(a,path)['prompt']['items']==['Reisen']
+admin_path=path.replace('story.php','admin.php')
+post(a,admin_path,get(a,admin_path),action='reset_device')
+b=browser();p=get(b,path)
+assert 'Gemeinsames Gerät verbinden' in p
+p=post(b,path,p,action='ready')[0]
+p=post(b,path,p,action='decision_vote',version=v,seat_token=field(p,'seat_token'),choice='2')[0]
+assert state(b,path)['status']=='ongoing' and state(b,path)['handoff']
+p=post(b,path,p,action='ready')[0]
+assert state(b,path)['prompt']['items']==['Reisen']
 print('Local voting, stale seat rejection, tie and handoff passed')
 
 for mode,label in [('dice','Deine Story Dice'),('secret','Dein geheimes Motiv'),('emotion','Deine emotionale Stimmung')]:
@@ -84,10 +89,37 @@ for mode,label in [('dice','Deine Story Dice'),('secret','Dein geheimes Motiv'),
     add(a,path,get(a,path),sentence='Etwas geschah.',sentence2='Ein Fenster öffnete sich.')
     assert state(a,path)['prompt'] is None and state(b,path)['prompt']['label']==label
     assert 'game_seed' not in state(b,path)
-print('Dice, personal motives, emotion prompts and waiting privacy passed')
+    add(b,path,get(b,path),sentence='Der Wind trug einen Brief herein.',sentence2='Sie lächelte.',finish='1')
+    post(a,path,get(a,path),action='suggest',suggestion='Perspektive A')
+    post(b,path,get(b,path),action='suggest',suggestion='Perspektive B')
+    p=get(a,path)
+    assert 'Der Wind trug einen Brief herein.' in p
+    if mode=='secret':
+        assert 'id="motif-review-form"' in p
+        assert s['prompt']['items'][0] not in p
+        reveal=json.loads(post(a,path,p,action='motif_review')[0])
+        assert reveal['motif']==s['prompt']['items'][0]
+        stranger=browser();page=get(stranger,path)
+        assert 'id="motif-review-form"' not in page
+        raw(stranger,path,{'csrf':csrf(get(stranger,'create_story.php')),'action':'motif_review'},expected=403)
+print('Dice, personal motives, emotion prompts, full finale and waiting privacy passed')
 
 a,path=create('classic',private=True)
 raw(browser(),path+'&view=pdf',expected=403)
 raw(browser(),path+'&view=epub',expected=403)
 raw(a,path+'&view=pdf',expected=403)
 print('Private and unfinished export authorization passed')
+
+a,path=create('decision',quorum=4);b=browser();p=get(a,path)
+p=add(a,path,p,sentence='Eine Karte fiel heraus.',sentence2='Sie zögerte.',decision_a='Lesen',decision_b='Ablegen')
+assert 'Sie zögerte.' in p and 'Eine Karte fiel heraus.' not in p
+admin_path=path.replace('story.php','admin.php')
+adm=get(a,admin_path);v=field(adm,'version')
+post(b,admin_path,get(b,admin_path),expected=403,action='resolve_decision',choice='1',version=v)
+post(a,admin_path,adm,expected=409,action='resolve_decision',choice='1',version='0')
+post(a,admin_path,adm,action='resolve_decision',choice='1',version=v)
+assert state(b,path)['prompt']['items']==['Lesen']
+add(b,path,get(b,path),sentence='Sie las die Karte.',sentence2='Das Rätsel war gelöst.',finish='1')
+post(a,admin_path,get(a,admin_path),action='reveal_titles')
+assert state(b,path)['status']=='completed'
+print('Stalled decision and missing title recovery, stale version and admin authorization passed')

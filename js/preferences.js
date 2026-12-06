@@ -9,7 +9,7 @@
  const removeOptional=()=>{Object.values(names).forEach(name=>write(name,'',0));};
  // Remove the previous unconsented persistent reading preference without using it.
  try{localStorage.removeItem('gg-reading-size');}catch{}
- if(!allowed())removeOptional();
+ if(choice==='no')removeOptional();
  window.GGPreferences={allowed,get:key=>{if(!allowed()||!names[key])return null;const value=read(names[key]);return allowedValues[key].includes(value)?value:null;},set:(key,value)=>{if(allowed()&&names[key]&&allowedValues[key].includes(String(value)))write(names[key],String(value),90*86400);}};
  const banner=document.getElementById('cookie-banner'),settings=document.getElementById('cookie-settings');
  if(!banner||!settings)return;
@@ -18,6 +18,6 @@
  const show=()=>{banner.hidden=false;};
  const decide=value=>{choice=value;write(consent,value,180*86400);if(value==='no')removeOptional();banner.hidden=true;document.dispatchEvent(new CustomEvent('gg-preferences-change',{detail:{allowed:allowed()}}));if(opened)settings.focus({preventScroll:true});opened=false;};
  reject.addEventListener('click',()=>decide('no'));accept.addEventListener('click',()=>decide('yes'));settings.hidden=false;
- settings.addEventListener('click',()=>{opened=true;show();banner.scrollIntoView({block:'nearest',behavior:'instant'});reject.focus({preventScroll:true});});
+ settings.addEventListener('click',()=>{opened=true;show();banner.scrollIntoView({block:'nearest',behavior:'auto'});reject.focus({preventScroll:true});});
  if(choice===null)show();
 })();

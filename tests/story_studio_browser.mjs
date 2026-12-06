@@ -4,11 +4,28 @@ import assert from 'node:assert/strict';
 const browser=await chromium.launch({headless:true});
 const origin='http://127.0.0.1:8082';
 try{
-    for(const viewport of [{width:360,height:800},{width:768,height:1024},{width:1440,height:900}]){
-        const context=await browser.newContext({viewport,reducedMotion:'reduce'});
+    for(const viewport of [{width:360,height:800},{width:718,height:875},{width:768,height:1024},{width:1440,height:900}]){
+        const context=await browser.newContext({viewport,reducedMotion:'reduce',colorScheme:viewport.width===718?'dark':'light'});
         const page=await context.newPage();
         const errors=[];page.on('pageerror',error=>errors.push(String(error)));
+        await page.goto(origin+'/create_story.php');
+        await page.locator('#cookie-reject').click();
+        assert.equal(await page.locator('#cookie-banner').isVisible(),false);
+        assert.equal(await page.locator('.game-mode-card').count(),6);
+        for(const mode of ['classic','decision','reverse','dice','secret','emotion']){
+            const card=page.locator('.game-mode-card').filter({has:page.locator('input[value="'+mode+'"]')});
+            await card.click();assert.equal(await card.locator('input').isChecked(),true);
+            assert.equal(await page.locator('#preview-game').textContent(),await card.locator('strong').textContent());
+            assert.equal(await page.locator('#decision-quorum-field').isVisible(),mode==='decision');
+        }
+        assert(await page.locator('.game-mode-card').evaluateAll(cards=>cards.every(card=>{
+            const outer=card.getBoundingClientRect();
+            return Array.from(card.querySelectorAll('strong,small')).every(el=>{const r=el.getBoundingClientRect();return r.right<=outer.right+1&&r.left>=outer.left-1&&el.scrollWidth<=el.clientWidth+1;});
+        })),'Game card text overflow at '+viewport.width);
+        assert(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1),'Creation page overflow '+viewport.width);
+        assert(!(await context.cookies()).some(c=>c.name==='gg_reading_v1'||c.name==='gg_speed_v1'));
         await page.goto(origin+'/index.php');
+        assert.equal(await page.locator('#cookie-banner').isVisible(),false);
         const writing=page.locator('.story-card[data-story-status="ongoing"] h3 a').filter({hasText:'Offene Runde'}).first();
         const path=await writing.getAttribute('href');
         const done=await page.locator('.story-card[data-story-status="completed"] h3 a').first().getAttribute('href');
@@ -31,11 +48,20 @@ try{
         await page.locator('#story-studio[data-scene="finale"]').waitFor();
         await page.locator('[data-reading-size="large"]').click();
         assert.equal(await page.locator('#reading-book').getAttribute('data-reading-size'),'large');
+        assert(!(await context.cookies()).some(c=>c.name==='gg_reading_v1'));
+        await page.reload();assert.equal(await page.locator('#reading-book').getAttribute('data-reading-size'),'normal');
+        await page.locator('#cookie-settings').click();await page.locator('#cookie-accept').click();
+        await page.locator('[data-reading-size="large"]').click();
+        assert((await context.cookies()).some(c=>c.name==='gg_reading_v1'&&c.value==='large'));
+        await page.reload();assert.equal(await page.locator('#reading-book').getAttribute('data-reading-size'),'large');
+        await page.locator('#cookie-settings').click();await page.locator('#cookie-reject').click();
+        assert(!(await context.cookies()).some(c=>c.name==='gg_reading_v1'||c.name==='gg_speed_v1'));
+        assert.equal(await page.locator('#reading-book').getAttribute('data-reading-size'),'normal');
         await page.locator('a[href="#reading-text"]').click();
         assert.equal(await page.locator('#reading-text').isVisible(),true);
         assert(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1),'Finale overflow '+viewport.width);
         assert.deepEqual(errors,[]);
         await context.close();
-        console.log('Story Studio real Chromium: '+viewport.width+'×'+viewport.height+' passed');
+        console.log('Responsive creation, cookie choices and Story Studio Chromium: '+viewport.width+'×'+viewport.height+' passed');
     }
 }finally{await browser.close();}

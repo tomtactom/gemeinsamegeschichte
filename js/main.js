@@ -55,19 +55,21 @@ if (live) {
         });
         const progressText = valid.filter(Boolean).length + ' von ' + inputs.length + ' Sätzen fertig';
         if (progress.textContent !== progressText) progress.textContent = progressText;
-        fields.disabled = sending || !allowed;
+        fields.disabled = sending || (!allowed&&!transitionPending);
+        if(transitionPending)inputs.forEach(input=>input.readOnly=true);
         // A waiting player sees a focused waiting view, unless a draft needs to remain visible.
         fields.hidden = !allowed && !draft();
         progressWrap.hidden = fields.hidden;
         waitingPanel.hidden = !waiting || currentStatus !== 'ongoing';
         const options=document.getElementById('decision-options');
         const needsOptions=!!options&&decisionNeeded&&!form.elements.finish?.checked;
-        if(options){options.hidden=!needsOptions;options.disabled=!needsOptions||!allowed||sending;}
+        if(options){options.hidden=!needsOptions&&!transitionPending;options.disabled=(!needsOptions||!allowed||sending)&&!transitionPending;if(transitionPending)options.querySelectorAll('input').forEach(input=>input.readOnly=true);}
         const a=form.elements.decision_a?.value.trim()||'',b=form.elements.decision_b?.value.trim()||'';
         submit.disabled = sending || !allowed || stale || !valid.every(Boolean)||(needsOptions&&(!a||!b||a.toLocaleLowerCase('de')===b.toLocaleLowerCase('de')));
         conflict.hidden = !stale;
         accept.hidden = !stale || !allowed || sending;
         reload.hidden = !authLost && !transitionPending && currentStatus !== 'completed';
+        const copyDraft=document.getElementById('copy-draft');if(copyDraft)copyDraft.hidden=!transitionPending||!draft();
         const message = transitionPending?'Die Spielphase hat gewechselt. Kopiere bei Bedarf deinen Entwurf und öffne dann die nächste Runde.':authLost ? 'Deine Anmeldung ist abgelaufen. Öffne die Geschichte erneut.' :
             currentStatus === 'completed' ? 'Die Geschichte ist fertig. Du kannst sie jetzt lesen.' :
             currentStatus === 'locked' ? 'Die Geschichte ist pausiert.' :
@@ -76,6 +78,10 @@ if (live) {
             allowed ? 'Du bist dran. Schreibe deinen Zug.' : 'Zum Schreiben erneut anmelden.';
         if (turnStatus.textContent !== message) turnStatus.textContent = message;
     }
+    document.getElementById('copy-draft')?.addEventListener('click',async()=>{
+        const text=[...inputs.map(i=>i.value),form.elements.decision_a?.value,form.elements.decision_b?.value].filter(Boolean).join('\n');
+        try{await navigator.clipboard.writeText(text);document.getElementById('draft-copy-status').textContent='Entwurf kopiert.';}catch{document.getElementById('draft-copy-status').textContent='Kopieren nicht verfügbar. Markiere den Entwurf manuell.';}
+    });
     inputs.forEach(input => input.addEventListener('input', updateForm));
     if(form){['decision_a','decision_b','finish'].forEach(name=>{form.elements[name]?.addEventListener('input',updateForm);form.elements[name]?.addEventListener('change',updateForm);});}
     accept?.addEventListener('click', () => {
@@ -168,7 +174,7 @@ if (live) {
             polling = false;
         }
     }
-    if (isLocal) window.addEventListener('pagehide',()=>{ if (sending) { inputs.forEach(input=>{input.value='';}); last.textContent=''; } });
+    if (isLocal) window.addEventListener('pagehide',()=>{ inputs.forEach(input=>{input.value='';}); last.textContent='';document.getElementById('game-prompt')?.replaceChildren(); });
     updateForm();
     poll();
     let pollTimer;
@@ -307,7 +313,7 @@ document.querySelectorAll('[data-confirm]').forEach(button=>button.addEventListe
 const titleRound=document.getElementById('title-round');
 if(titleRound){
     let checking=false;
-    setInterval(async()=>{if(checking||document.hidden)return;checking=true;try{
+    setInterval(async()=>{if(checking||document.hidden||!navigator.onLine)return;checking=true;try{
         const r=await fetch(titleRound.dataset.stateUrl,{cache:'no-store',credentials:'same-origin',signal:AbortSignal.timeout(8000)});
         if(!r.ok)return;
         const state=await r.json();
@@ -327,6 +333,7 @@ if(creator){
     const summary=()=>{
         const e=creator.elements;
         document.getElementById('preview-title').textContent=e.title.value.trim()||'Noch ohne Titel';
+        document.getElementById('preview-game').textContent=creator.querySelector('input[name="game_mode"]:checked')?.dataset.gameLabel||'Stille Post';
         document.getElementById('preview-mode').textContent=e.play_mode.value==='local'?(e.local_count.value||'2')+' Personen · ein Gerät':'Mehrere Geräte';
         document.getElementById('preview-size').textContent=e.sentences_per_turn.value||'2';
         document.getElementById('preview-access').textContent=e.is_private.value==='1'?'Privat':'Öffentlich';

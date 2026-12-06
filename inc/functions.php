@@ -422,9 +422,11 @@ function speech_enabled(): bool {
     return function_exists('curl_init') && eleven_normalize_key(service_setting('STORY_ELEVENLABS_KEY'))!=='';
 }
 function story_text_parts(mysqli $db, int $id): array {
-    $rows = story_ordered_rows($db,$id);
+    return story_parts_from_rows(story_ordered_rows($db,$id));
+}
+function story_parts_from_rows(iterable $rows):array{
     $parts = []; $part = '';
-    while ($row = $rows->fetch_assoc()) {
+    foreach ($rows as $row) {
         $sentence = $row['sentence'];
         // Existing legacy rows can be longer than a modern sentence.
         while (mb_strlen($sentence, 'UTF-8') > 2400) {

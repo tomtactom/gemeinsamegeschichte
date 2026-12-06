@@ -293,10 +293,17 @@ $state = turn_state($story);
 $read = $state['read'];
 $write = can_write($story);
 $seo=[];
+$readingRows=[];$readingParts=[];$readingImage=null;$full='';
+if($read&&story_revealed($story)){
+    $readingRows=story_ordered_rows($conn,$id)->fetch_all(MYSQLI_ASSOC);
+    $readingParts=story_parts_from_rows($readingRows);
+    $full=implode(' ',$readingParts);
+    if(!$story['is_private']&&$story['use_pixabay'])$readingImage=story_image_source($conn,$id);
+}
 if(!$story['is_private'] && story_revealed($story) && !isset($_GET['key']) && !isset($_GET['view'])){
-    $excerpt=trim(preg_replace('/\s+/u',' ',story_full_text($conn,$id))??'');
+    $excerpt=trim(preg_replace('/\s+/u',' ',$full)??'');
     $seo=['index'=>true,'path'=>story_url($id),'type'=>'article','description'=>$excerpt!==''?mb_strimwidth($excerpt,0,155,'…','UTF-8'):'Eine gemeinsam geschriebene Geschichte. Entdecke die individuellen Titel und das Finale.'];
-    if($story['use_pixabay']&&story_image_source($conn,$id))$seo['image']=story_url($id).'&view=image';
+    if($readingImage)$seo['image']=story_url($id).'&view=image';
 }
 $seo['story_studio']=true;
 $phase=$read?story_phase($story):'access';
@@ -347,10 +354,10 @@ page_start($read ? $story['title'] : 'Private Geschichte',$seo);
 <p><a href="<?= escape(story_url($id)) ?>">Status aktualisieren</a></p>
 </section>
 <?php elseif (story_revealed($story)): ?>
-<?php $full=story_full_text($conn,$id); [$theme,$themeLabel]=story_theme($full); ?>
+<?php [$theme,$themeLabel]=story_theme($full); ?>
 <div class="reading-tools studio-reader-tools"><div class="reading-size" role="group" aria-label="Schriftgröße"><button type="button" data-reading-size="normal" aria-pressed="true" aria-label="Normale Schriftgröße" hidden>A</button><button type="button" data-reading-size="large" aria-pressed="false" aria-label="Große Schrift" hidden>A+</button></div><div class="studio-reading-meter"><span id="studio-reading-percent">Lesefortschritt</span><progress id="reading-progress" aria-label="Lesefortschritt" max="100" value="0" hidden></progress></div><a class="studio-quiet" href="#reading-text">Zum Text ↓</a></div>
 <article class="completed-story reading-book theme-<?= escape($theme) ?>" id="reading-book">
-<?php $image=(!$story['is_private'] && $story['use_pixabay'])?story_image_source($conn,$id):null; $canNarrate=narration_allowed($conn,$story); $audioParts=count(story_text_parts($conn,$id)); ?>
+<?php $image=$readingImage; $canNarrate=narration_allowed($conn,$story); $audioParts=count($readingParts); ?>
 <div class="reading-cover">
 <img class="story-image" fetchpriority="high" decoding="async" width="1200" height="560" id="reading-cover-image" src="<?= escape(story_url($id).'&view=image') ?>" alt="" referrerpolicy="no-referrer" data-fallback="<?= escape(story_url($id).'&view=image&fallback=1') ?>">
 <div class="cover-title"><span class="cover-edition">✦ &nbsp; Die gemeinsame Edition</span><h2><?= escape($story['title']) ?></h2><p><?= escape($themeLabel) ?> · Gemeinsam geschrieben</p></div>
@@ -384,7 +391,7 @@ page_start($read ? $story['title'] : 'Private Geschichte',$seo);
 <noscript><p class="hint">Zum Vorlesen aktiviere JavaScript in deinem Browser.</p></noscript>
 </section>
 <header class="reading-heading"><p class="eyebrow">Das Finale · <?= escape($themeLabel) ?></p><h2>Die gemeinsame Geschichte</h2><div class="edition-stats"><span><?= contribution_count($conn,$id) ?> Sätze</span><span><?= max(1,(int)ceil(str_word_count($full)/200)) ?> Min. Lesezeit (ca.)</span><span>Vollständig aufgelöst</span></div></header>
-<div class="reading-text" id="reading-text"><?php $rows=story_ordered_rows($conn,$id); $paragraph=[]; while($row=$rows->fetch_assoc()): $paragraph[]=$row['sentence']; if(count($paragraph)>=5): ?><p><?= escape(implode(' ',$paragraph)) ?></p><?php $paragraph=[]; endif; endwhile; if($paragraph): ?><p><?= escape(implode(' ',$paragraph)) ?></p><?php endif; ?></div><div class="reading-end"><span aria-hidden="true">✦</span><p>Ende.</p><span class="reading-end-sub">Aus vielen Gedanken wurde eine Geschichte.</span></div>
+<div class="reading-text" id="reading-text"><?php $paragraph=[]; foreach($readingRows as $row): $paragraph[]=$row['sentence']; if(count($paragraph)>=5): ?><p><?= escape(implode(' ',$paragraph)) ?></p><?php $paragraph=[]; endif; endforeach; if($paragraph): ?><p><?= escape(implode(' ',$paragraph)) ?></p><?php endif; ?></div><div class="reading-end"><span aria-hidden="true">✦</span><p>Ende.</p><span class="reading-end-sub">Aus vielen Gedanken wurde eine Geschichte.</span></div>
 </article>
 <section class="panel finale-options studio-perspectives">
 <p class="eyebrow">Die anderen Vorstellungen</p><h2>Eine Geschichte, viele Perspektiven</h2><p class="hint">Der ursprüngliche Titel bleibt erhalten. Mitwirkende können ihre eigene Interpretation ergänzen.</p>
@@ -453,7 +460,7 @@ page_start($read ? $story['title'] : 'Private Geschichte',$seo);
 </fieldset>
 <p id="turn-conflict" class="notice" hidden>Ein neuer Satz ist angekommen. Dein Entwurf bleibt erhalten. Lies den Hinweis und prüfe, ob deine Sätze noch passen.</p>
 <button type="button" id="accept-context" hidden>Mit dem neuen Satz weiterschreiben</button>
-<p id="turn-reload" hidden><a href="<?= escape(story_url($id)) ?>">Geschichte öffnen / aktualisieren</a></p>
+<button type="button" class="secondary" id="copy-draft" hidden>Entwurf kopieren</button><p id="draft-copy-status" role="status" class="hint"></p><p id="turn-reload" hidden><a href="<?= escape(story_url($id)) ?>">Geschichte öffnen / aktualisieren</a></p>
 </form>
 <?php else: ?><section class="panel studio-spectator"><p class="eyebrow">Ein Blick von außen</p><h2>Hier entsteht gerade eine Geschichte.</h2><p>Mit dem Teilnahmezugang kannst du selbst weiterschreiben. Die vollständige Geschichte bleibt bis zur Auflösung verborgen.</p></section><?php endif; ?></div><?php endif; endif; ?>
 <?php if (!$read && no_participation_password($story)): ?>
