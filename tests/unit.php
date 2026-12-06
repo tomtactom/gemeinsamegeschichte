@@ -104,3 +104,12 @@ $attempts=[];
 check($audio==='MP3'&&$attempts===['available'],'Use successful remembered combination first');
 
 check(eleven_error_kind(403,'voice_not_found')==='voice','Voice error recognized independently of HTTP');
+
+check(eleven_normalize_key("\xEF\xBB\xBF \t xi-api-key: \"sk_example_complete_key\" \r\n")==='sk_example_complete_key','Normalize pasted header and wrappers');
+check(eleven_normalize_key("'sk_example_complete_key'")==='sk_example_complete_key','Normalize quotes');
+check(eleven_key_problem('sk_example_complete_key','voice-id')===null,'Complete secret accepted');
+check(eleven_key_problem('short')!==null,'Reject incomplete secret');
+check(eleven_key_problem('sk_example complete_key')!==null,'Reject internal whitespace');
+check(eleven_key_problem('sk_example_complete_key','sk_example_complete_key')!==null,'Reject swapped/equal key and voice ID');
+check(str_contains(eleven_error(400,'invalid_api_key'),'gesendeten API-Schlüssel'),'Specific rejection diagnostic');
+check(str_contains(eleven_error(403,'missing_permissions'),'Berechtigung'),'Permission distinct from key rejection');

@@ -75,8 +75,14 @@ locked,_=request(other,"setup.php")
 post(other,"setup.php",locked,403,action="service_save",pixabay="unauthorized")
 locked,_=post(other,"setup.php",locked,action="service_login",setup_password=fields["password"])
 assert "Integrationen speichern" in locked
-locked,_=post(other,"setup.php",locked,action="service_save",pixabay="test-api-secret",elevenlabs="test-tts-secret")
+locked,_=post(other,"setup.php",locked,action="service_save",pixabay="test-api-secret",elevenlabs="xi-api-key: \"test-tts-secret-valid\"",elevenvoice="test-voice-123")
 assert "API-Einstellungen gespeichert" in locked and "test-api-secret" not in locked and "test-tts-secret" not in locked
+assert "Schlüsselquelle: <strong>Setup / Datenbank</strong>" in locked
+assert 'value="test-voice-123"' in locked
+assert "old-environment-key" not in locked
+post(other,"setup.php",locked,422,action="service_save",elevenlabs="short")
+locked,_=post(other,"setup.php",locked,action="service_save",remove_elevenlabs="1")
+assert "Kein ElevenLabs API-Schlüssel hinterlegt." in locked and "Schlüsselquelle: <strong>Setup / Datenbank</strong>" in locked
 locked,_=post(other,"setup.php",locked,action="service_logout")
 assert "Integrationen speichern" not in locked
 print("Protected post-install integration settings passed")

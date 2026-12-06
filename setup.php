@@ -72,10 +72,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             if (!setup_service_authorized()) fail(403,'Setup-Anmeldung erforderlich.');
             $updates=[];
             foreach (['STORY_PIXABAY_KEY'=>'pixabay','STORY_ELEVENLABS_KEY'=>'elevenlabs','STORY_ELEVENLABS_VOICE'=>'elevenvoice','STORY_ELEVENLABS_MODEL'=>'elevenmodel'] as $name=>$field) {
-                if (getenv($name)!==false && getenv($name)!=='') continue;
+                if (!eleven_setup_setting($name) && getenv($name)!==false && getenv($name)!=='') continue;
                 $value=trim(input($field));
+                if($field==='elevenlabs')$value=eleven_normalize_key($value);
                 if (input('remove_'.$field)==='1' && in_array($field,['pixabay','elevenlabs'],true)) { $updates[$name]=''; continue; }
                 if ($value==='') continue;
+                if($field==='elevenlabs' && ($problem=eleven_key_problem($value,trim(input('elevenvoice'))))!==null)fail(422,$problem);
                 if (($field==='elevenmodel' && !in_array($value,['eleven_multilingual_v2','eleven_flash_v2_5','eleven_turbo_v2_5'],true)) || strlen($value)>512 || preg_match('/[\r\n]/',$value) || ($field==='elevenvoice' && !preg_match('/^[a-zA-Z0-9_-]{1,80}$/D',$value))) { fail(422,'Ungültige API-Angabe.'); }
                 $updates[$name]=$value;
             }
@@ -85,6 +87,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $conn->commit();
             } catch(Throwable $e) { $conn->rollback(); throw $e; }
             if (isset($updates['STORY_PIXABAY_KEY'])) $conn->execute_query('UPDATE stories SET image_attempt_at=0 WHERE status=\'completed\'');
+            if(input('verify_eleven')==='1'){
+                rate_limit($conn,'integration-test',10,3600);
+                rate_limit($conn,'speech-installation',100,86400,true);
+                [$sample,$message,$profile]=eleven_audio('Hallo. Dies ist ein Test.');
+                redirect('setup.php',$sample!==null?'API-Einstellungen gespeichert. ElevenLabs erfolgreich getestet: '.$profile[1].' / '.$profile[0]:('API-Einstellungen gespeichert. Test: '.($message??'Nicht erfolgreich.')));
+            }
             redirect('setup.php','API-Einstellungen gespeichert. Die Datenbankkonfiguration bleibt unverändert.');
         }
     } elseif ($installed || !$runtime || $dir === null || !is_writable($dir)) {
@@ -96,12 +104,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
         $password = input('password');
         $pixabay = trim(input('pixabay'));
-        $eleven = trim(input('elevenlabs'));
+        $eleven = eleven_normalize_key(input('elevenlabs'));
         $voice = trim(input('elevenvoice')) ?: 'JBFqnCBsd6RMkjVDRZzb';
         $port = filter_var($fields['port'], FILTER_VALIDATE_INT, ['options'=>['min_range'=>1,'max_range'=>65535]]);
         if (!setup_valid_host($fields['host']) || $port !== 3306
             || $fields['name'] === '' || strlen($fields['name']) > 64 || $fields['user'] === '' || strlen($fields['user']) > 128
-            || strlen($password) > 1024 || strlen($pixabay) > 256 || strlen($eleven)>512 || preg_match('/[\r\n]/',$eleven) || !preg_match('/^[a-zA-Z0-9_-]{1,80}$/D',$voice) || input('backup') !== '1') {
+            || strlen($password) > 1024 || strlen($pixabay) > 256 || ($eleven!=='' && eleven_key_problem($eleven,$voice)!==null) || !preg_match('/^[a-zA-Z0-9_-]{1,80}$/D',$voice) || input('backup') !== '1') {
             $error = 'Prüfe die Datenbankangaben und bestätige den Hinweis zur Datensicherung.';
         } else {
             $config = [
@@ -181,15 +189,24 @@ page_start('Einrichtungsassistent');
 <?php if (setup_service_authorized()): ?>
 <p>API-Schlüssel ergänzen, austauschen oder deaktivieren. Die bestehenden Schlüssel werden nicht angezeigt. Leere Eingaben behalten die bisherigen Werte.</p><p class="hint">ElevenLabs benötigt einen <a href="https://elevenlabs.io/app/settings/api-keys" rel="noopener noreferrer">ElevenAPI-Schlüssel mit Text-to-Speech-Berechtigung</a>. Die Voice-ID findest du in der <a href="https://elevenlabs.io/app/voice-library" rel="noopener noreferrer">Voice Library</a>. Ein ElevenReader-Abo allein stellt keinen ElevenAPI-Schlüssel bereit.</p>
 <form method="post" class="suggest-form" action="setup.php"><?php csrf_field(); ?><input type="hidden" name="action" value="service_save">
-<?php foreach (['STORY_PIXABAY_KEY'=>['pixabay','Pixabay'],'STORY_ELEVENLABS_KEY'=>['elevenlabs','ElevenLabs']] as $name=>[$field,$label]): $envLocked=getenv($name)!==false && getenv($name)!==''; ?>
+<?php foreach (['STORY_PIXABAY_KEY'=>['pixabay','Pixabay'],'STORY_ELEVENLABS_KEY'=>['elevenlabs','ElevenLabs']] as $name=>[$field,$label]): $envLocked=!eleven_setup_setting($name)&&getenv($name)!==false&&getenv($name)!==''; ?>
 <label for="integration-<?= $field ?>"><?= $label ?> API-Schlüssel · <?= service_setting($name)!==''?'Hinterlegt':'Nicht hinterlegt' ?></label>
-<input id="integration-<?= $field ?>" name="<?= $field ?>" type="password" maxlength="512" autocomplete="off" <?= $envLocked?'disabled':'' ?>>
+<input id="integration-<?= $field ?>" name="<?= $field ?>" type="password" maxlength="512" autocomplete="off" spellcheck="false" autocapitalize="off" <?= $envLocked?'disabled':'' ?>>
+<p class="hint">Aktive Quelle: <?= escape(service_source_label($name)) ?>. Der Schlüssel bleibt verborgen.</p>
+<?php if($name==='STORY_ELEVENLABS_KEY' && getenv($name)!==false&&getenv($name)!==''): ?><p class="hint">Ein im Setup neu gespeicherter ElevenLabs-Schlüssel ersetzt den Wert aus Plesk. Die Deaktivierung bleibt ebenfalls wirksam.</p><?php endif; ?>
 <?php if ($envLocked): ?><p class="hint">Durch Serverumgebung vorgegeben.</p><?php else: ?><label class="check"><input type="checkbox" name="remove_<?= $field ?>" value="1"> Integration deaktivieren</label><?php endif; ?>
 <?php endforeach; ?>
-<label for="integration-voice">ElevenLabs Voice-ID</label><input id="integration-voice" name="elevenvoice" maxlength="80" placeholder="<?= escape(service_setting('STORY_ELEVENLABS_VOICE','JBFqnCBsd6RMkjVDRZzb')) ?>">
-<label for="integration-model">Bevorzugtes Sprachmodell</label><select id="integration-model" name="elevenmodel" <?= getenv('STORY_ELEVENLABS_MODEL')?'disabled':'' ?>><?php foreach(['eleven_multilingual_v2'=>'Multilingual v2 · Erzählen','eleven_flash_v2_5'=>'Flash v2.5 · Schnell','eleven_turbo_v2_5'=>'Turbo v2.5'] as $modelId=>$modelLabel): ?><option value="<?= escape($modelId) ?>" <?= service_setting('STORY_ELEVENLABS_MODEL','eleven_multilingual_v2')===$modelId?'selected':'' ?>><?= escape($modelLabel) ?></option><?php endforeach; ?></select>
+<label for="integration-voice">ElevenLabs Voice-ID</label><input id="integration-voice" name="elevenvoice" maxlength="80" autocomplete="off" spellcheck="false" value="<?= escape(service_setting('STORY_ELEVENLABS_VOICE','JBFqnCBsd6RMkjVDRZzb')) ?>">
+<p class="hint">Aktive Quelle: <?= escape(service_source_label('STORY_ELEVENLABS_VOICE')) ?>.</p>
+<label for="integration-model">Bevorzugtes Sprachmodell</label><select id="integration-model" name="elevenmodel"><?php foreach(['eleven_multilingual_v2'=>'Multilingual v2 · Erzählen','eleven_flash_v2_5'=>'Flash v2.5 · Schnell','eleven_turbo_v2_5'=>'Turbo v2.5'] as $modelId=>$modelLabel): ?><option value="<?= escape($modelId) ?>" <?= service_setting('STORY_ELEVENLABS_MODEL','eleven_multilingual_v2')===$modelId?'selected':'' ?>><?= escape($modelLabel) ?></option><?php endforeach; ?></select>
 <p class="hint">Kompatibilitätsautomatik: Bei einer eindeutig abgelehnten Stimme oder einem Modell werden alternative ElevenLabs-Konfigurationen getestet. Eine erfolgreiche Kombination wird für folgende Abschnitte gemerkt. Keine automatische Gerätestimme.</p>
-<p class="hint">Die Schlüssel werden serverseitig in der Datenbank gespeichert. Private Geschichten bleiben standardmäßig von ElevenLabs ausgeschlossen. Eine ausdrückliche Freigabe je Geschichte ist möglich. API-Kontingente können verbraucht werden.</p><button type="submit">Integrationen speichern</button></form>
+<p class="hint">Die Schlüssel werden serverseitig in der Datenbank gespeichert. Private Geschichten bleiben standardmäßig von ElevenLabs ausgeschlossen. Eine ausdrückliche Freigabe je Geschichte ist möglich. API-Kontingente können verbraucht werden.</p><button type="submit">Integrationen speichern</button>
+<button type="submit" class="secondary" name="verify_eleven" value="1">Speichern und ElevenLabs testen (kurzer Testclip)</button></form>
+<?php [$activeKey,$activeVoice,$activeModel]=eleven_config(); $check=eleven_check_status(); $keyProblem=eleven_key_problem($activeKey,$activeVoice); unset($activeKey); ?>
+<div class="panel"><h3>Aktive ElevenLabs-Konfiguration</h3>
+<p>Schlüsselquelle: <strong><?= escape(service_source_label('STORY_ELEVENLABS_KEY')) ?></strong><br>Stimme: <?= escape($activeVoice) ?><br>Modell: <?= escape($activeModel) ?></p>
+<?php if($keyProblem!==null): ?><p class="notice"><?= escape($keyProblem) ?></p><?php elseif($check===null): ?><p class="hint">Diese Konfiguration wurde noch nicht erfolgreich oder erfolglos durch eine API-Anfrage geprüft. Starte den Stimmtest.</p><?php else: ?><p class="<?= $check['ok']?'notice':'error' ?>"><?= escape((string)$check['message']) ?><?php if($check['ok']): ?> · <?= escape((string)$check['model']) ?> / <?= escape((string)$check['voice']) ?><?php endif; ?></p><?php endif; ?>
+<p class="hint">Der Stimmtest nutzt denselben Schlüssel und dieselbe Sprachschnittstelle wie die Geschichten. Kein Schlüssel wird angezeigt oder protokolliert. Ein Text-to-Speech-restringierter Schlüssel benötigt keine Freigabe sämtlicher API-Funktionen.</p></div>
 <div class="integration-tests" id="integration-tests" data-csrf="<?= escape($_SESSION['csrf']) ?>"><h3>Verbindung testen</h3><button type="button" class="secondary" data-integration-test="test_pixabay">Pixabay testen</button> <button type="button" class="secondary" data-integration-test="test_eleven">ElevenLabs-Stimme testen</button><audio id="test-audio" controls hidden></audio><p id="integration-status" role="status"></p><p class="hint">Der Stimmtest verwendet einen kurzen Beispielsatz und kann API-Kontingent verbrauchen.</p></div>
 <section class="legal-setup"><h2>Impressum &amp; Datenschutz</h2><p class="hint">Nur Angaben eintragen, die tatsächlich zutreffen. Diese Werte erscheinen öffentlich. Keine Schlüssel oder Passwörter eintragen.</p>
 <?php if(!legal_ready()): ?><p class="notice">Die rechtlichen Angaben sind noch unvollständig. Ergänze die markierten Felder und prüfe die Texte vor öffentlicher Nutzung.</p><?php endif; ?>

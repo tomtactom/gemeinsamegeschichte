@@ -364,17 +364,51 @@ function turn_size(string|int $value): ?int {
 function has_written(mysqli $db, int $id, ?string $writer = null): bool {
     return (bool)$db->execute_query('SELECT 1 FROM story_writers WHERE story_id=? AND writer=?', [$id, $writer ?? writer_key()])->fetch_row();
 }
-function service_setting(string $name, string $default = ''): string {
-    $env = getenv($name);
-    if ($env !== false && $env !== '') return $env;
-    if (($GLOBALS['conn'] ?? null) instanceof mysqli) {
-        $row = $GLOBALS['conn']->execute_query('SELECT value FROM service_settings WHERE name=?',[$name])->fetch_assoc();
-        if ($row !== null) return $row['value'];
+function eleven_setup_setting(string $name): bool {
+    return in_array($name,['STORY_ELEVENLABS_KEY','STORY_ELEVENLABS_VOICE','STORY_ELEVENLABS_MODEL'],true);
+}
+function service_setting_info(string $name,string $default=''): array {
+    $env=getenv($name);
+    $row=null;
+    // The setup is the explicit configuration source for ElevenLabs. A saved
+    // empty key disables the integration; do not resurrect an old env key.
+    if(!eleven_setup_setting($name)&&$env!==false&&$env!=='')return ['value'=>$env,'source'=>'environment'];
+    if(($GLOBALS['conn']??null) instanceof mysqli){
+        $row=$GLOBALS['conn']->execute_query('SELECT value FROM service_settings WHERE name=?',[$name])->fetch_assoc();
+        if($row!==null)return ['value'=>(string)$row['value'],'source'=>'setup'];
     }
-    return (string)(database_config()[$name] ?? $default);
+    if($env!==false&&$env!=='')return ['value'=>$env,'source'=>'environment'];
+    $config=database_config();
+    if(array_key_exists($name,$config))return ['value'=>(string)$config[$name],'source'=>'config'];
+    return ['value'=>$default,'source'=>'default'];
+}
+function service_setting(string $name,string $default=''): string {
+    return service_setting_info($name,$default)['value'];
+}
+function service_source_label(string $name): string {
+    return match(service_setting_info($name)['source']){
+        'setup'=>'Setup / Datenbank','environment'=>'Serverumgebung (Plesk)','config'=>'Installationsdatei','default'=>'Standardwert / nicht konfiguriert'
+    };
+}
+// Accept pasted raw keys, quoted values and a copied xi-api-key header.
+// Trim only wrappers and invisible edge characters. Never guess or change the secret itself.
+function eleven_normalize_key(string $value): string {
+    $trim=static fn(string $s):string=>preg_replace('/^[\s\p{Z}\x{FEFF}\x{200B}]+|[\s\p{Z}\x{FEFF}\x{200B}]+$/u','',$s)??'';
+    $value=$trim($value);
+    for($i=0;$i<2;$i++){
+        if(strlen($value)>=2&&in_array($value[0],['"',"'"],true)&&$value[0]===substr($value,-1))$value=$trim(substr($value,1,-1));
+        $value=$trim(preg_replace('/^xi-api-key\s*:\s*/i','',$value,1)??'');
+    }
+    return $value;
+}
+function eleven_key_problem(string $key,string $voice=''): ?string {
+    if($key==='')return 'Kein ElevenLabs API-Schlüssel hinterlegt.';
+    if($voice!==''&&hash_equals($key,$voice))return 'API-Schlüssel und Voice-ID sind identisch. Verwende den vollständigen API-Schlüssel aus dem Entwicklerbereich.';
+    if(strlen($key)<16||strlen($key)>512||!preg_match('/^[A-Za-z0-9_-]+$/D',$key))return 'Das Format des ElevenLabs API-Schlüssels ist ungültig. Kopiere den vollständigen Schlüssel ohne Leerzeichen, URL oder Bearer-Präfix.';
+    return null;
 }
 function speech_enabled(): bool {
-    return function_exists('curl_init') && trim(service_setting('STORY_ELEVENLABS_KEY')) !== '';
+    return function_exists('curl_init') && eleven_normalize_key(service_setting('STORY_ELEVENLABS_KEY'))!=='';
 }
 function story_text_parts(mysqli $db, int $id): array {
     $rows = $db->execute_query('SELECT sentence FROM sentences WHERE story_id=? ORDER BY id', [$id]);
@@ -613,7 +647,7 @@ function eleven_error_code(string $body): string {
 }
 function eleven_error_kind(int $http,string $code): string {
     if (in_array($code,['quota_exceeded','insufficient_credits','credit_limit_exceeded','subscription_required','paid_plan_required','free_tier_usage_exceeded','detected_unusual_activity'],true)||$http===402) return 'quota';
-    if (in_array($code,['invalid_api_key','missing_api_key','invalid_credentials','missing_permissions','missing_permission','unauthorized'],true)||$http===401) return 'auth';
+    if (in_array($code,['invalid_api_key','missing_api_key','invalid_credentials','missing_permissions','missing_permission','unauthorized','authentication_error','authorization_error','invalid_authorization_header','ip_not_allowed','ip_not_allowlisted','sign_in_required'],true)||$http===401) return 'auth';
     if (in_array($code,['voice_not_found','invalid_voice_id','voice_access_denied','voice_not_available','voice_not_allowed','voice_requires_subscription','voice_not_fine_tuned','voice_not_verified','voice_permission_denied','voice_not_available_for_free_users','voice_not_available_for_model','voice_not_supported_for_model','voice_not_in_library'],true)) return 'voice';
     if (in_array($code,['model_not_found','invalid_model_id','model_access_denied','model_not_supported','invalid_model','unsupported_model','model_not_available','model_requires_subscription','model_can_not_do_text_to_speech','model_cannot_do_text_to_speech','model_not_allowed'],true)) return 'model';
     if (in_array($code,['invalid_output_format','unsupported_output_format','output_format_not_supported'],true)) return 'format';
@@ -626,7 +660,14 @@ function eleven_error_kind(int $http,string $code): string {
     return 'unknown';
 }
 function eleven_error(int $status,string $code=''): string {
-    $message=match(eleven_error_kind($status,$code)) {
+    $specific=match($code){
+        'invalid_api_key'=>'ElevenLabs hat den gesendeten API-Schlüssel als ungültig abgelehnt. Vollständigen, aktiven Schlüssel aus Developers → API Keys im Setup speichern und testen.',
+        'missing_api_key'=>'ElevenLabs hat keinen API-Schlüssel empfangen. Konfiguration und Server prüfen.',
+        'missing_permissions','missing_permission','authorization_error'=>'ElevenLabs verweigert die Berechtigung. Text to Speech für diesen Schlüssel freigeben; Voices Read ist für die Stimmensuche hilfreich.',
+        'ip_not_allowed','ip_not_allowlisted'=>'ElevenLabs verweigert die Server-IP. IP-Freigaben des API-Schlüssels prüfen.',
+        default=>null,
+    };
+    $message=$specific??match(eleven_error_kind($status,$code)) {
         'quota'=>'ElevenLabs: Guthaben, Freikontingent oder Tarifbeschränkung. Bitte im ElevenLabs-Konto prüfen.',
         'auth'=>'ElevenLabs: API-Schlüssel oder Text-to-Speech-Berechtigung fehlt. Bitte im Setup prüfen.',
         'voice'=>'ElevenLabs: Keine der versuchten Stimmen ist für diesen Schlüssel verfügbar.',
@@ -640,7 +681,7 @@ function eleven_error(int $status,string $code=''): string {
     return $message.' (HTTP '.$status.($code!==''?', '.$code:'').')';
 }
 function eleven_config(): array {
-    $key=trim(service_setting('STORY_ELEVENLABS_KEY'));
+    $key=eleven_normalize_key(service_setting('STORY_ELEVENLABS_KEY'));
     $voice=trim(service_setting('STORY_ELEVENLABS_VOICE','JBFqnCBsd6RMkjVDRZzb'));
     $model=trim(service_setting('STORY_ELEVENLABS_MODEL','eleven_multilingual_v2'));
     if (!eleven_identifier($voice)) $voice='JBFqnCBsd6RMkjVDRZzb';
@@ -713,7 +754,8 @@ function eleven_generate(string $text,string $voice,string $model,callable $send
 }
 function eleven_audio(string $text): array {
     [$key,$voice,$model]=eleven_config();
-    if (!speech_enabled()||preg_match('/[\r\n]/',$key)) return [null,'ElevenLabs im Setup konfigurieren (API-Schlüssel und PHP-cURL).',null];
+    if(!function_exists('curl_init'))return [null,'PHP-cURL ist nicht verfügbar. Serverumgebung prüfen.',null];
+    if(($problem=eleven_key_problem($key,$voice))!==null)return [null,$problem,null];
     $db=$GLOBALS['conn']??null;$fingerprint=eleven_profile_key($key,$voice,$model);$remembered=null;
     if ($db instanceof mysqli) {
         $row=$db->execute_query("SELECT value FROM service_settings WHERE name='ELEVEN_RESOLVED_PROFILE'")->fetch_assoc();
@@ -733,6 +775,12 @@ function eleven_audio(string $text): array {
         return $http===200?eleven_available_voices(json_decode($body,true)??[]):[];
     };
     [$audio,$error,$profile]=eleven_generate($text,$voice,$model,$send,$discover,$remembered);
+    if($db instanceof mysqli){
+        try{
+            $status=['fingerprint'=>$fingerprint,'ok'=>$audio!==null,'time'=>time(),'message'=>$audio!==null?'Text-to-Speech-Anfrage erfolgreich.':$error,'voice'=>$profile[0]??null,'model'=>$profile[1]??null];
+            $db->execute_query("INSERT INTO service_settings(name,value) VALUES ('ELEVEN_LAST_CHECK',?) ON DUPLICATE KEY UPDATE value=VALUES(value)",[json_encode($status,JSON_THROW_ON_ERROR)]);
+        }catch(Throwable $e){error_log('ElevenLabs check status unavailable');}
+    }
     if ($audio!==null && $db instanceof mysqli) {
         try {$db->execute_query("INSERT INTO service_settings(name,value) VALUES ('ELEVEN_RESOLVED_PROFILE',?) ON DUPLICATE KEY UPDATE value=VALUES(value)",[json_encode(['fingerprint'=>$fingerprint,'profile'=>$profile],JSON_THROW_ON_ERROR)]);}
         catch(Throwable $e){error_log('ElevenLabs profile cache unavailable');}
@@ -797,4 +845,13 @@ function legal_contact(): void {
     if($address!=='')echo nl2br(escape($address)).'<br>';
     if(filter_var($email,FILTER_VALIDATE_EMAIL))echo '<a href="mailto:'.escape($email).'">'.escape($email).'</a><br>';
     if($phone!=='')echo escape($phone);
+}
+
+function eleven_check_status(): ?array {
+    if(!(($GLOBALS['conn']??null) instanceof mysqli))return null;
+    [$key,$voice,$model]=eleven_config();
+    $row=$GLOBALS['conn']->execute_query("SELECT value FROM service_settings WHERE name='ELEVEN_LAST_CHECK'")->fetch_assoc();
+    $check=json_decode($row['value']??'',true);
+    if(!is_array($check)||($check['fingerprint']??null)!==eleven_profile_key($key,$voice,$model))return null;
+    return $check;
 }
