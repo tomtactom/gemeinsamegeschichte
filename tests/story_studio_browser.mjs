@@ -60,7 +60,7 @@ try{
         await page.evaluate(()=>window.dispatchEvent(new Event('focus')));
         assert(!(await context.cookies()).some(c=>c.name==='gg_reading_v1'||c.name==='gg_speed_v1'));
         assert.equal(await page.locator('#reading-book').getAttribute('data-reading-size'),'normal');
-        await page.locator('a[href="#reading-text"]').click();
+        await page.locator('#read-all').click();
         assert.equal(await page.locator('#reading-text').isVisible(),true);
         assert(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1),'Finale overflow '+viewport.width);
         assert.deepEqual(errors,[]);

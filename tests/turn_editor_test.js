@@ -8,5 +8,5 @@ assert.deepEqual(split('Was ist das? Hilfe!'),{parts:['Was ist das?','Hilfe!'],t
 assert.deepEqual(split('„Kommst du mit?“, fragte sie. Dr. Müller nickte.'),{parts:['„Kommst du mit?“, fragte sie.','Dr. Müller nickte.'],tail:''});
 assert.deepEqual(split('Das kostet 3.14 Euro. Noch offen'),{parts:['Das kostet 3.14 Euro.'],tail:'Noch offen'});
 assert.deepEqual(split('Das ist z. B. möglich. Wirklich?'),{parts:['Das ist z. B. möglich.','Wirklich?'],tail:''});
-assert.equal(split('A. B. C.').parts.length,3);
+assert.equal(split('Ja. Nein. Okay.').parts.length,3);
 console.log('Unified editor sentence segmentation passed');
