@@ -311,17 +311,19 @@ function page_start(string $title,array $seo=[]): void {
 <script src="js/main.js?v=<?= (int)filemtime(__DIR__.'/../js/main.js') ?>" defer></script>
 <script src="js/pwa.js?v=<?= (int)filemtime(__DIR__.'/../js/pwa.js') ?>" defer></script>
 <script src="js/experience.js?v=<?= (int)filemtime(__DIR__.'/../js/experience.js') ?>" defer></script>
+<script src="js/player.js?v=<?= (int)filemtime(__DIR__.'/../js/player.js') ?>" defer></script>
+<script src="js/guide.js?v=<?= (int)filemtime(__DIR__.'/../js/guide.js') ?>" defer></script>
 </head>
 <body>
 <a class="skip-link" href="#main">Zum Inhalt</a>
-<header class="site-header"><nav aria-label="Hauptnavigation"><a class="brand" href="index.php"><span class="brand-mark" aria-hidden="true"><img src="assets/icon.svg" alt="" width="42" height="42"></span><span>Gemeinsame<br>Geschichte</span></a><div class="nav-actions"><a class="nav-link" href="index.php#stories">Entdecken</a><a class="button" href="create_story.php">＋ Neue Geschichte</a></div></nav></header>
+<header class="site-header"><nav aria-label="Hauptnavigation"><a class="brand" href="index.php"><span class="brand-mark" aria-hidden="true"><img src="assets/icon.svg" alt="" width="42" height="42"></span><span>Gemeinsame<br>Geschichte</span></a><div class="nav-actions"><a class="nav-link" href="index.php#stories">Entdecken</a><a class="nav-link help-link" href="how-to.php">How-to &amp; FAQ</a><a class="button" href="create_story.php">＋ Neue Geschichte</a></div></nav></header>
 <div id="network-banner" class="network-banner" role="status" hidden>Keine Verbindung. Deine aktuelle Seite bleibt geöffnet. Verbinde dich erneut, bevor du Beiträge absendest.</div>
 <main id="main" tabindex="-1">
 <?php if ($flash !== ''): ?><p class="notice" role="status"><?= escape($flash) ?></p><?php endif;
 }
 
 function page_end(): void {
-    echo '</main><footer class="app-footer"><span>Gemeinsame Geschichte · Ein Satz führt zum nächsten.</span><div class="footer-actions"><a href="index.php">Übersicht</a><a href="impressum.php">Impressum</a><a href="datenschutz.php">Datenschutz</a><a href="setup.php">Setup</a><details id="app-install" class="install-details"><summary>App installieren</summary><div class="install-content"><p>Öffne Gemeinsame Geschichte als eigene App auf deinem Gerät.</p><button id="pwa-install" type="button" hidden>Jetzt installieren</button><p class="hint" id="install-guide">Im Browsermenü „App installieren“ oder „Zum Startbildschirm hinzufügen“ wählen. Auf iPhone und iPad: in Safari über Teilen → Zum Home-Bildschirm.</p><p id="install-status" role="status" class="hint"></p></div></details></div></footer></body></html>';
+    echo '</main><footer class="app-footer"><span>Gemeinsame Geschichte · Ein Satz führt zum nächsten.</span><div class="footer-actions"><a href="index.php">Übersicht</a><a href="how-to.php">How-to &amp; FAQ</a><a href="impressum.php">Impressum</a><a href="datenschutz.php">Datenschutz</a><a href="setup.php">Setup</a><details id="app-install" class="install-details"><summary>App installieren</summary><div class="install-content"><p>Öffne Gemeinsame Geschichte als eigene App auf deinem Gerät.</p><button id="pwa-install" type="button" hidden>Jetzt installieren</button><p class="hint" id="install-guide">Im Browsermenü „App installieren“ oder „Zum Startbildschirm hinzufügen“ wählen. Auf iPhone und iPad: in Safari über Teilen → Zum Home-Bildschirm.</p><p id="install-status" role="status" class="hint"></p></div></details></div></footer></body></html>';
 }
 
 function error_notice(string $error): void {

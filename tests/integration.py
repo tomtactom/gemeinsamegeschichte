@@ -273,3 +273,14 @@ assert "ElevenLabs" in privacy and "Pixabay" in privacy and "Art. 15–20" in pr
 assert "STORY_DB_PASSWORD" not in privacy and "test-only-password" not in imprint
 assert 'href="favicon.ico"' in imprint and 'href="datenschutz.php"' in imprint
 print("Legal pages, incomplete configuration disclosure and favicon links passed")
+
+# Guide is indexed and all example chapters are accessible without JS.
+guide,_=request(browser(),"how-to.php")
+assert 'name="robots" content="index, follow"' in guide
+assert 'id="story-demo"' in guide and guide.count('class="demo-scene"')==6
+assert 'id="faq-search"' in guide and 'class="faq-item"' in guide
+assert 'href="how-to.php"' in landing and 'id="speech-seek"' in public_read
+assert 'id="speech-speed"' in public_read and 'id="speech-volume"' in public_read
+assert 'id="speech-audio" preload="none" hidden' in public_read
+assert any(url.endswith("how-to.php") for url in locations)
+print("Guide, FAQ, navigation, custom audio controls and SEO passed")

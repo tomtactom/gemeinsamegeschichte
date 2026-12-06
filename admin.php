@@ -86,9 +86,10 @@ page_start($authorized ? 'Verwaltung: ' . $story['title'] : 'Geschichte verwalte
 <button type="submit">Anmelden</button>
 </form>
 <?php else: ?>
-<section class="panel">
-<h2>Übersicht</h2>
-<p><?= $story['is_private'] ? 'Privat' : 'Öffentlich' ?> · <?= escape(status_label(story_phase($story))) ?> · <?= contribution_count($conn, $id) ?> gespeicherte Sätze</p>
+<div class="admin-layout"><div class="admin-primary">
+<section class="panel admin-overview">
+<p class="eyebrow">Deine Spielrunde</p><h2>Übersicht</h2>
+<div class="admin-stats"><div><span>Status</span><strong><?= escape(status_label(story_phase($story))) ?></strong></div><div><span>Sichtbarkeit</span><strong><?= $story['is_private']?'Privat':'Öffentlich' ?></strong></div><div><span>Gespeicherte Sätze</span><strong><?= contribution_count($conn,$id) ?></strong></div></div>
 <p><?= local_mode($story) ? 'Ein gemeinsames Gerät · '.(int)$story['local_count'].' Personen' : 'Mehrere Geräte · Online-Multiplayer' ?></p>
 <p><?= no_participation_password($story) ? ($story['is_private'] ? 'Der geheime Link gewährt Zugang. Teile ihn nur mit eingeladenen Personen.' : 'Teilnahme ohne Passwort möglich.') : 'Teile den Link und das Teilnahme-Passwort getrennt.' ?></p>
 <div class="inline-actions"><a class="button" href="<?= escape(share_story_url($story)) ?>">Zur Schreibseite →</a><button type="button" class="button secondary" data-copy-link="<?= escape(share_story_url($story)) ?>" hidden>Einladungslink kopieren</button></div><p class="hint copy-feedback" role="status"></p>
@@ -98,8 +99,9 @@ page_start($authorized ? 'Verwaltung: ' . $story['title'] : 'Geschichte verwalte
 <?php if (local_mode($story) && $story['local_device'] !== null): ?>
 <form method="post" class="panel" action="<?= escape(story_url($id,true)) ?>"><?php csrf_field(); ?><input type="hidden" name="action" value="reset_device"><h2>Gemeinsames Gerät wechseln</h2><p class="hint">Bei Geräte- oder Sitzungsverlust kannst du die Bindung aufheben. Beiträge, Reihenfolge und Titelperspektiven bleiben erhalten.</p><button class="secondary" type="submit" data-confirm="Gerätebindung aufheben?">Gerätebindung aufheben</button></form>
 <?php endif; ?>
-<form method="post" action="<?= escape(story_url($id, true)) ?>" class="panel">
+<form method="post" action="<?= escape(story_url($id, true)) ?>" class="panel admin-settings">
 <?php csrf_field(); ?><input type="hidden" name="action" value="update">
+<h2>Geschichte &amp; Einstellungen</h2>
 <label for="title">Titel</label>
 <input id="title" name="title" maxlength="255" required value="<?= escape($story['title']) ?>">
 <label for="max">Maximale Anzahl von Sätzen</label>
@@ -121,7 +123,7 @@ page_start($authorized ? 'Verwaltung: ' . $story['title'] : 'Geschichte verwalte
 <p id="finish-warning" class="notice" hidden>Beim Abschließen beginnt die verdeckte Titelrunde. Danach kann die Geschichte nicht weitergeschrieben werden.</p>
 <button type="submit">Änderungen speichern</button>
 </form>
-<form method="post" action="<?= escape(story_url($id, true)) ?>"><?php csrf_field(); ?><button type="submit" name="action" value="logout">Admin abmelden</button></form>
+</div><aside class="panel admin-aside"><p class="eyebrow">Alles im Blick</p><h2>Deine Runde begleiten</h2><p>Teile den Einladungslink, passe die Spielregeln an und starte die Titelrunde, wenn eure Geschichte fertig ist.</p><a href="how-to.php#faq">Hilfe zur Verwaltung →</a><form method="post" action="<?= escape(story_url($id, true)) ?>"><?php csrf_field(); ?><button class="secondary" type="submit" name="action" value="logout">Verwaltung abmelden</button></form></aside></div>
 <?php endif; ?>
 <p><a href="<?= escape(story_url($id)) ?>">Zur Geschichte</a></p>
 <?php page_end(); ?>

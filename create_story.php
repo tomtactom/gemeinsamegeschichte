@@ -41,7 +41,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 }
 page_start('Neue Geschichte erstellen',['index'=>true,'path'=>'create_story.php','description'=>'Erstelle eine gemeinsame Geschichte für dein Schreibspiel. Wähle den Multiplayer-Modus, die Anzahl der Sätze je Zug und euren Zugang.']);
 ?>
-<div class="page-intro creation-intro"><a class="back-link" href="index.php">← Zur Bibliothek</a><p class="eyebrow">Ein neuer Anfang</p><h1>Wie beginnt eure Geschichte?</h1><p class="lede">Eine Idee genügt. Gestaltet eure eigene Schreibreise.</p></div>
+<div class="page-intro creation-intro"><a class="back-link" href="index.php">← Zur Bibliothek</a><p class="eyebrow">Ein neuer Anfang</p><h1>Wie beginnt eure Geschichte?</h1><p class="lede">Eine Idee genügt. Gestaltet eure eigene Schreibreise.</p><a class="hero-help" href="how-to.php#spielmodi">Noch Fragen zum Spielmodus?</a></div>
 <?php error_notice($error); ?>
 <nav class="chapter-nav" aria-label="Abschnitte des Formulars"><a href="#create-idea">01 Idee</a><a href="#create-mode">02 Modus</a><a href="#create-access">03 Zugang</a><a href="#create-visibility">04 Sichtbarkeit</a><a href="#create-rules">05 Regeln</a></nav>
 <div class="creation-layout"><form method="post" action="create_story.php" class="panel create-form" id="create-story-form">
@@ -62,7 +62,7 @@ page_start('Neue Geschichte erstellen',['index'=>true,'path'=>'create_story.php'
 <label for="admin">Verwaltungs-Passwort</label>
 <p class="hint">Damit kannst du die Geschichte verwalten und abschließen.</p>
 <input id="admin" name="admin_password" type="password" required autocomplete="new-password">
-<p class="hint">Auch ein Zeichen ist möglich. Verwende unterschiedliche Passwörter. Für private Geschichten und die Verwaltung bieten längere Passwörter mehr Schutz.</p>
+<p class="hint">Verwende zwei unterschiedliche Passwörter. Für den Schutz der Verwaltung und privater Geschichten empfiehlt sich ein langes, einzigartiges Passwort.</p>
 <p id="password-match" class="error" hidden>Die beiden Passwörter sind identisch.</p>
 </section><section class="creation-step" id="create-visibility"><div class="step-heading"><span class="creation-number">04</span><div><h2>Sichtbarkeit</h2><p class="hint">Wer kann eure Geschichte entdecken?</p></div></div>
 <div class="visibility-options">
@@ -74,5 +74,5 @@ page_start('Neue Geschichte erstellen',['index'=>true,'path'=>'create_story.php'
 <label class="check"><input type="checkbox" name="participant_finish" value="1" <?= $finish ? 'checked' : '' ?>> Teilnehmende dürfen mit ihrem Zug die Geschichte abschließen.</label>
 <label class="check"><input type="checkbox" name="use_pixabay" value="1" <?= $pixabay ? 'checked' : '' ?>> Passendes Pixabay-Bild im Finale suchen (nur öffentlich, falls eingerichtet).</label>
 </section><div class="creation-submit"><p class="hint">Danach erhältst du den Einladungslink und Zugang zur Verwaltung. Öffentliche Geschichten sind nach der Auflösung für alle lesbar. Informationen zur Verarbeitung findest du im <a href="datenschutz.php" target="_blank" rel="noopener noreferrer">Datenschutz</a>.</p><button type="submit" id="create-submit">Geschichte erstellen <span aria-hidden="true">→</span></button></div>
-</form><aside class="creation-preview panel" aria-label="Vorschau der Spielregeln"><p class="eyebrow">Eure Schreibreise</p><div class="preview-paper"><span>Eine gemeinsame Geschichte</span><h2 id="preview-title">Noch ohne Titel</h2><span class="preview-rule" id="preview-mode">Mehrere Geräte</span></div><dl class="preview-details"><div><dt>Sätze je Zug</dt><dd id="preview-size">2</dd></div><div><dt>Sichtbarkeit</dt><dd id="preview-access">Öffentlich</dd></div><div><dt>Teilnahme</dt><dd id="preview-password">Ohne Passwort</dd></div><div><dt>Abschluss</dt><dd id="preview-finish">Verwaltung / Satzlimit</dd></div></dl><p class="hint">Das Finale enthält die verdeckten Titelperspektiven, die Geschichte und ihr eigenes Cover.</p></aside></div>
+</form><aside class="creation-preview panel" aria-label="Vorschau der Spielregeln"><p class="eyebrow">Eure Schreibreise</p><div class="preview-paper"><span>Eine gemeinsame Geschichte</span><h2 id="preview-title">Noch ohne Titel</h2><span class="preview-rule" id="preview-mode">Mehrere Geräte</span></div><dl class="preview-details"><div><dt>Sätze je Zug</dt><dd id="preview-size">2</dd></div><div><dt>Sichtbarkeit</dt><dd id="preview-access">Öffentlich</dd></div><div><dt>Teilnahme</dt><dd id="preview-password">Ohne Passwort</dd></div><div><dt>Abschluss</dt><dd id="preview-finish">Verwaltung</dd></div></dl><p class="hint">Das Finale enthält die verdeckten Titelperspektiven, die Geschichte und ihr eigenes Cover.</p></aside></div>
 <?php page_end(); ?>

@@ -265,17 +265,30 @@ page_start($read ? $story['title'] : 'Private Geschichte',$seo);
 <?php if (!$story['is_private'] && $story['use_pixabay'] && !$image && (int)$story['image_attempt_at']<time()-21600 && service_setting('STORY_PIXABAY_KEY')!=='' && function_exists('curl_init')): ?>
 <div id="cover-upgrade" data-url="<?= escape(story_url($id)) ?>" data-csrf="<?= escape($_SESSION['csrf']) ?>" hidden></div>
 <?php endif; ?>
-<div class="reading-player" id="speech-player" data-url="<?= escape(story_url($id)) ?>" data-parts="<?= $audioParts ?>" data-private="<?= $story['is_private']?'1':'0' ?>">
+<section class="reading-player" id="speech-player" aria-label="Geschichte anhören" data-url="<?= escape(story_url($id)) ?>" data-parts="<?= $audioParts ?>" data-private="<?= $story['is_private']?'1':'0' ?>" data-state="idle">
 <input type="hidden" id="speech-csrf" value="<?= escape($_SESSION['csrf']) ?>">
-<button class="round-play" id="speech-start" type="button" aria-label="Mit ElevenLabs vorlesen" disabled><span id="play-symbol" aria-hidden="true">▶</span></button>
-<div class="player-details"><strong>Geschichte anhören</strong><span class="player-provider">ElevenLabs · KI-Erzählstimme</span>
+<div class="player-top">
+<div class="player-art" aria-hidden="true"><svg viewBox="0 0 64 64" fill="none" focusable="false"><path d="M12 38v-7a20 20 0 0 1 40 0v7M12 36h5a5 5 0 0 1 5 5v6a5 5 0 0 1-5 5h-2a5 5 0 0 1-5-5v-6a5 5 0 0 1 2-5ZM52 36h-5a5 5 0 0 0-5 5v6a5 5 0 0 0 5 5h2a5 5 0 0 0 5-5v-6a5 5 0 0 0-2-5Z" stroke="currentColor" stroke-width="3" stroke-linecap="round"/><path d="M28 34v9M32 29v19M36 34v9" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/></svg></div>
+<div class="player-details"><p class="player-kicker">Hörbuch · KI-Erzählstimme</p><h3>Geschichte anhören</h3><span class="player-provider">ElevenLabs</span></div>
+<div class="player-wave" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+</div>
 <p id="speech-status" role="status"><?= !$canNarrate?'Bei privaten Geschichten kann die Verwaltung ElevenLabs ausdrücklich freigeben.':(!speech_enabled()?'API-Schlüssel und Stimme in setup.php hinterlegen.':($audioParts?'Bereit zum Vorlesen':'Noch kein Text zum Vorlesen.')) ?></p>
 <?php if ($canNarrate && speech_enabled() && $audioParts): ?><span id="speech-enabled" hidden></span><?php endif; ?>
+<div class="player-controls">
+<button class="round-play" id="speech-start" type="button" aria-label="Mit ElevenLabs vorlesen" disabled><svg class="player-glyph" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" focusable="false"><path id="play-symbol" d="M8 5v14l11-7z"/></svg><span class="player-spinner" aria-hidden="true"></span></button>
+<div class="player-position"><div class="player-time"><span id="speech-elapsed">0:00</span><span id="speech-part-label"><?= $audioParts?'Abschnitt 1 / '.$audioParts:'–' ?></span><span id="speech-duration">–:–</span></div>
+<div class="player-seek"><progress id="speech-fill" max="100" value="0" aria-hidden="true"></progress><input id="speech-seek" type="range" min="0" max="1000" value="0" step="1" aria-label="Position im aktuellen Audioabschnitt" disabled></div></div>
+<button id="speech-stop" class="player-icon-button stop-play" type="button" aria-label="Wiedergabe stoppen" title="Stopp" disabled><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="7" y="7" width="10" height="10" rx="1.5"/></svg></button>
 </div>
-<button id="speech-stop" class="secondary stop-play" type="button" hidden>Stopp</button>
-<audio id="speech-audio" controls hidden preload="none"></audio>
+<div class="player-bottom"><div id="speech-segments" class="player-segments" role="group" aria-label="Audioabschnitt wählen"></div><div class="player-settings">
+<label class="player-speed">Tempo <select id="speech-speed" aria-label="Wiedergabegeschwindigkeit"><option value="0.75">0,75×</option><option value="1" selected>1×</option><option value="1.25">1,25×</option><option value="1.5">1,5×</option><option value="2">2×</option></select></label>
+<button id="speech-mute" class="player-icon-button" type="button" aria-label="Ton stummschalten" aria-pressed="false" title="Ton"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 9h4l5-4v14l-5-4H3z"/><path class="volume-waves" d="M16 9a4 4 0 0 1 0 6m3-9a8 8 0 0 1 0 12"/><path class="volume-cross" d="m16 10 5 5m0-5-5 5"/></svg></button>
+<input type="range" id="speech-volume" class="player-volume" min="0" max="1" step=".05" value="1" aria-label="Lautstärke">
+</div></div>
+<audio id="speech-audio" preload="none" hidden></audio>
 <?php if (!$canNarrate || !speech_enabled()): ?><a class="player-config" href="<?= escape(!$canNarrate?story_url($id,true):'setup.php') ?>">Einrichten →</a><?php endif; ?>
-</div>
+<noscript><p class="hint">Zum Vorlesen aktiviere JavaScript in deinem Browser.</p></noscript>
+</section>
 <header class="reading-heading"><p class="eyebrow">Das Finale · <?= escape($themeLabel) ?></p><h2>Die gemeinsame Geschichte</h2><p class="hint"><?= contribution_count($conn,$id) ?> Sätze · <?= max(1,(int)ceil(str_word_count($full)/200)) ?> Min. Lesezeit (ca.)</p></header>
 <div class="reading-text" id="reading-text"><?php $rows=$conn->execute_query('SELECT sentence FROM sentences WHERE story_id=? ORDER BY id',[$id]); $paragraph=[]; while($row=$rows->fetch_assoc()): $paragraph[]=$row['sentence']; if(count($paragraph)>=5): ?><p><?= escape(implode(' ',$paragraph)) ?></p><?php $paragraph=[]; endif; endwhile; if($paragraph): ?><p><?= escape(implode(' ',$paragraph)) ?></p><?php endif; ?></div><div class="reading-end" aria-hidden="true">✦</div>
 </article>

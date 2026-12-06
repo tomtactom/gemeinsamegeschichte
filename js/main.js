@@ -244,45 +244,6 @@ if (adminStatus && finishWarning) {
 }
 
 
-const player = document.getElementById('speech-player');
-if (player && document.getElementById('speech-enabled')) {
-    const start=document.getElementById('speech-start'), stop=document.getElementById('speech-stop'), symbol=document.getElementById('play-symbol');
-    const audio=document.getElementById('speech-audio'), status=document.getElementById('speech-status');
-    let index=0, active=false, loading=false, generation=0, url=null, controller, consent='0';
-    const clear=()=>{audio.pause();audio.removeAttribute('src');audio.load();if(url)URL.revokeObjectURL(url);url=null;audio.hidden=true;};
-    const showPlay=()=>{symbol.textContent='▶';start.setAttribute('aria-label','Mit ElevenLabs vorlesen');};
-    const showPause=()=>{symbol.textContent='Ⅱ';start.setAttribute('aria-label','Wiedergabe pausieren');};
-    const reset=()=>{generation++;active=false;loading=false;controller?.abort();clear();start.disabled=false;stop.hidden=true;showPlay();};
-    async function playPart(){
-        const run=generation;
-        if(!active)return;
-        if(index>=Number(player.dataset.parts)){reset();status.textContent='Geschichte vollständig vorgelesen.';return;}
-        loading=true;start.disabled=true;symbol.textContent='…';
-        status.textContent='ElevenLabs erstellt Abschnitt '+(index+1)+' von '+player.dataset.parts+' …';
-        controller=new AbortController();
-        try{
-            const r=await fetch(player.dataset.url,{method:'POST',credentials:'same-origin',signal:controller.signal,body:new URLSearchParams({action:'speech',csrf:document.getElementById('speech-csrf').value,part:String(index),consent})});
-            if(!r.ok){const msg=await r.text();throw Error(msg.length<400?msg:'ElevenLabs-Anfrage fehlgeschlagen (HTTP '+r.status+').');}
-            if(!r.headers.get('Content-Type')?.startsWith('audio/'))throw Error('ElevenLabs hat keine Audiodatei geliefert.');
-            const blob=await r.blob();if(!active||run!==generation)return;
-            clear();url=URL.createObjectURL(blob);audio.src=url;audio.hidden=false;loading=false;start.disabled=false;
-            status.textContent='Abschnitt '+(index+1)+' von '+player.dataset.parts;const model=r.headers.get('X-Narration-Model');if(model)status.textContent+=' · '+model.replaceAll('_',' ');
-            try{await audio.play();}catch{showPlay();status.textContent+=' · Auf Play drücken.';}
-        }catch(e){if(run===generation){reset();status.textContent=e.message||'ElevenLabs momentan nicht verfügbar.';}}
-    }
-    start.disabled=false;
-    start.addEventListener('click',()=>{
-        if(loading)return;
-        if(active){if(audio.paused){audio.play().catch(()=>{status.textContent='Wiedergabe im Audioplayer starten.';});}else audio.pause();return;}
-        if(!window.confirm('Geschichtentext bei Bedarf an ElevenLabs übertragen, um die KI-Erzählstimme zu erzeugen? Weitere Informationen findest du unter Datenschutz.'))return;
-        consent='1';index=0;active=true;generation++;stop.hidden=false;playPart();
-    });
-    stop.addEventListener('click',()=>{reset();status.textContent='Wiedergabe beendet.';});
-    audio.addEventListener('play',showPause);audio.addEventListener('pause',()=>{if(!loading)showPlay();});
-    audio.addEventListener('ended',()=>{if(active){index++;playPart();}});
-    audio.addEventListener('error',()=>{if(active&&url&&!loading){reset();status.textContent='Die Audiodatei konnte nicht abgespielt werden.';}});
-    window.addEventListener('pagehide',reset);
-}
 const cover=document.getElementById('reading-cover-image'), upgrade=document.getElementById('cover-upgrade');
 if(cover){
     const fallback=()=>{if(!cover.src.endsWith('&fallback=1'))cover.src=cover.dataset.fallback;};
@@ -341,7 +302,7 @@ if(creator){
         document.getElementById('preview-size').textContent=e.sentences_per_turn.value||'2';
         document.getElementById('preview-access').textContent=e.is_private.value==='1'?'Privat':'Öffentlich';
         document.getElementById('preview-password').textContent=e.participation_password.value?'Mit Passwort':'Ohne Passwort';
-        document.getElementById('preview-finish').textContent=e.participant_finish.checked?'Auch Teilnehmende':'Verwaltung / Satzlimit';
+        document.getElementById('preview-finish').textContent=e.participant_finish.checked?'Auch Teilnehmende':'Verwaltung';
     };
     creator.addEventListener('input',summary);creator.addEventListener('change',summary);summary();
     creator.addEventListener('submit',()=>{const button=document.getElementById('create-submit');button.disabled=true;button.textContent='Geschichte wird erstellt …';});

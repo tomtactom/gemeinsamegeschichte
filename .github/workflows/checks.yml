@@ -45,6 +45,8 @@ jobs:
           node --check js/main.js
           node --check js/pwa.js
           node --check js/experience.js
+          node --check js/player.js
+          node --check js/guide.js
           node --check sw.js
           node tests/pwa_test.js
           php tests/unit.php
@@ -60,7 +62,7 @@ jobs:
         run: |
           site="$(mktemp -d)"
           mkdir -p "$site/httpdocs"
-          cp -a index.php setup.php admin.php story.php create_story.php impressum.php datenschutz.php robots.php sitemap.php manifest.webmanifest sw.js offline.html favicon.ico browserconfig.xml assets inc sql css js "$site/httpdocs/"
+          cp -a index.php setup.php admin.php story.php create_story.php how-to.php impressum.php datenschutz.php robots.php sitemap.php manifest.webmanifest sw.js offline.html favicon.ico browserconfig.xml assets inc sql css js "$site/httpdocs/"
           env -u STORY_DB_HOST -u STORY_DB_PORT -u STORY_DB_NAME -u STORY_DB_USER -u STORY_DB_PASSWORD -u STORY_CONFIG_FILE STORY_ELEVENLABS_KEY=old-environment-key STORY_ELEVENLABS_VOICE=old-environment-voice php -d "open_basedir=$site/httpdocs" -d "session.save_path=$site/httpdocs/inc" -S 127.0.0.1:8081 -t "$site/httpdocs" > /tmp/story-setup-server.log 2>&1 &
           server=$!
           trap 'kill "$server" 2>/dev/null || true; rm -rf "$site"' EXIT
