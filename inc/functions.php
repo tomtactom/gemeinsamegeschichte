@@ -159,7 +159,7 @@ function contribution_count(mysqli $db, int $id): int {
 
 function status_label(string $status): string {
     return match ($status) {
-        'ongoing' => 'Laufend', 'titles' => 'Titelrunde', 'completed' => 'Abgeschlossen', 'locked' => 'Gesperrt', default => 'Unbekannt',
+        'ongoing' => 'Laufend', 'decision'=>'Entscheidungsrunde', 'titles' => 'Titelrunde', 'completed' => 'Abgeschlossen', 'locked' => 'Gesperrt', default => 'Unbekannt',
     };
 }
 
@@ -313,6 +313,8 @@ function page_start(string $title,array $seo=[]): void {
 <script src="js/experience.js?v=<?= (int)filemtime(__DIR__.'/../js/experience.js') ?>" defer></script>
 <script src="js/player.js?v=<?= (int)filemtime(__DIR__.'/../js/player.js') ?>" defer></script>
 <script src="js/guide.js?v=<?= (int)filemtime(__DIR__.'/../js/guide.js') ?>" defer></script>
+<link rel="stylesheet" href="css/game-modes.css?v=<?= (int)filemtime(__DIR__.'/../css/game-modes.css') ?>">
+<script src="js/game-modes.js?v=<?= (int)filemtime(__DIR__.'/../js/game-modes.js') ?>" defer></script>
 <?php if(!empty($seo['story_studio'])): ?>
 <link rel="stylesheet" href="css/story-studio.css?v=<?= (int)filemtime(__DIR__.'/../css/story-studio.css') ?>">
 <script src="js/story-studio.js?v=<?= (int)filemtime(__DIR__.'/../js/story-studio.js') ?>" defer></script>
@@ -417,7 +419,7 @@ function speech_enabled(): bool {
     return function_exists('curl_init') && eleven_normalize_key(service_setting('STORY_ELEVENLABS_KEY'))!=='';
 }
 function story_text_parts(mysqli $db, int $id): array {
-    $rows = $db->execute_query('SELECT sentence FROM sentences WHERE story_id=? ORDER BY id', [$id]);
+    $rows = story_ordered_rows($db,$id);
     $parts = []; $part = '';
     while ($row = $rows->fetch_assoc()) {
         $sentence = $row['sentence'];
@@ -460,11 +462,11 @@ function turn_state(array $story): array {
         'status' => $read ? story_phase($story) : null,
         'version' => $read ? (int)($story['last_id'] ?? 0) : null,
         'last' => $read && $ready && $story['status'] !== 'completed' ? ($story['last_sentence'] ?? null) : null,
-        'waiting' => $waiting && $story['status'] === 'ongoing',
+        'waiting' => $waiting && story_phase($story) === 'ongoing',
         'size' => $read ? (int)$story['sentences_per_turn'] : null,
         'local' => $read && $local,
-        'handoff' => $read && $local && !$ready && $story['status'] === 'ongoing',
-        'canSubmit' => $write && $ready && !$waiting && $story['status'] === 'ongoing',
+        'handoff' => $read && $local && !$ready && story_phase($story) === 'ongoing',
+        'canSubmit' => $write && $ready && !$waiting && story_phase($story) === 'ongoing',
     ];
 }
 
@@ -539,7 +541,9 @@ function contribution_writer(array $story): string {
 
 
 function story_phase(array $story): string {
-    return $story['status']==='completed' && !empty($story['title_pending']) ? 'titles' : $story['status'];
+    if($story['status']==='completed' && !empty($story['title_pending']))return 'titles';
+    if($story['status']==='ongoing' && !empty($story['decision_pending']))return 'decision';
+    return $story['status'];
 }
 function story_revealed(array $story): bool { return story_phase($story)==='completed'; }
 function title_round_counts(mysqli $db,int $id): array {
@@ -861,3 +865,6 @@ function eleven_check_status(): ?array {
     if(!is_array($check)||($check['fingerprint']??null)!==eleven_profile_key($key,$voice,$model))return null;
     return $check;
 }
+
+require_once __DIR__.'/game_modes.php';
+require_once __DIR__.'/exports.php';

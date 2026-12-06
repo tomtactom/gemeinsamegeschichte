@@ -3,8 +3,8 @@
 // story responses, authentication, invitation links, drafts, or audio.
 const ROOT = new URL('./', self.location.href);
 const PREFIX = 'gemeinsamegeschichte-static:'+ROOT.pathname+':';
-const CACHE = PREFIX+'v2026-12-06-4';
-const ASSETS = ['offline.html','css/styles.css','js/main.js','js/pwa.js','manifest.webmanifest','assets/icon.svg','assets/icon-192.png','assets/icon-512.png','assets/icon-180.png','assets/icon-16.png','assets/icon-32.png','assets/icon-48.png','assets/icon-96.png','assets/icon-144.png','assets/icon-256.png','assets/safari-pinned-tab.svg','favicon.ico','browserconfig.xml','js/experience.js','js/player.js','js/guide.js','js/story-studio.js','css/story-studio.css'];
+const CACHE = PREFIX+'v2026-12-06-5';
+const ASSETS = ['offline.html','css/styles.css','js/main.js','js/pwa.js','manifest.webmanifest','assets/icon.svg','assets/icon-192.png','assets/icon-512.png','assets/icon-180.png','assets/icon-16.png','assets/icon-32.png','assets/icon-48.png','assets/icon-96.png','assets/icon-144.png','assets/icon-256.png','assets/safari-pinned-tab.svg','favicon.ico','browserconfig.xml','js/experience.js','js/player.js','js/guide.js','js/story-studio.js','css/story-studio.css','css/game-modes.css','js/game-modes.js'];
 const PATHS = new Map(ASSETS.map(path=>[new URL(path,ROOT).pathname,new URL(path,ROOT).href]));
 self.addEventListener('install', event=>{
     event.waitUntil((async()=>{

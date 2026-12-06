@@ -59,7 +59,11 @@ if (live) {
         fields.hidden = !allowed && !draft();
         progressWrap.hidden = fields.hidden;
         waitingPanel.hidden = !waiting || currentStatus !== 'ongoing';
-        submit.disabled = sending || !allowed || stale || !valid.every(Boolean);
+        const options=document.getElementById('decision-options');
+        const needsOptions=!!options&&!form.elements.finish?.checked;
+        if(options){options.hidden=!needsOptions;options.disabled=!needsOptions||!allowed||sending;}
+        const a=form.elements.decision_a?.value.trim()||'',b=form.elements.decision_b?.value.trim()||'';
+        submit.disabled = sending || !allowed || stale || !valid.every(Boolean)||(needsOptions&&(!a||!b||a.toLocaleLowerCase('de')===b.toLocaleLowerCase('de')));
         conflict.hidden = !stale;
         accept.hidden = !stale || !allowed || sending;
         reload.hidden = !authLost && currentStatus !== 'completed';
@@ -72,6 +76,7 @@ if (live) {
         if (turnStatus.textContent !== message) turnStatus.textContent = message;
     }
     inputs.forEach(input => input.addEventListener('input', updateForm));
+    if(form){['decision_a','decision_b','finish'].forEach(name=>{form.elements[name]?.addEventListener('input',updateForm);form.elements[name]?.addEventListener('change',updateForm);});}
     accept?.addEventListener('click', () => {
         version.value = String(currentVersion);
         stale = false;
@@ -79,7 +84,7 @@ if (live) {
         inputs[0].focus();
     });
     form?.addEventListener('submit', event => {
-        if (sending || !allowed || stale || !inputs.every(input => validTurnSentence(input.value))) {
+        if (sending || !allowed || stale || submit.disabled || !inputs.every(input => validTurnSentence(input.value))) {
             event.preventDefault();
             updateForm();
             return;
@@ -115,7 +120,7 @@ if (live) {
             if (!response.ok) throw new Error('state');
             const state = await response.json();
             if (sending) return;
-            if (state.status === 'titles' || (isLocal && (state.handoff || state.version !== currentVersion || state.status === 'completed'))) {
+            if (state.status === 'titles' || state.status === 'decision' || (isLocal && (state.handoff || state.version !== currentVersion || state.status === 'completed'))) {
                 last.textContent = '';
                 if (form) { inputs.forEach(input=>{input.value='';}); fields.disabled=true; form.hidden=true; }
                 location.reload(); return;
@@ -145,6 +150,8 @@ if (live) {
             if(status.dataset.status!==state.status)status.dataset.status = state.status;
             connection.textContent = state.status === 'completed' ? 'Die ganze Geschichte ist jetzt verfügbar. ' : 'Live verbunden. ';
             updateForm();
+            if(state.canSubmit)document.dispatchEvent(new CustomEvent('game-prompt',{detail:state.prompt??null}));
+            else document.dispatchEvent(new CustomEvent('game-prompt',{detail:null}));
         } catch {
             connection.textContent = 'Verbindung unterbrochen. Dein Entwurf bleibt erhalten; erneuter Versuch folgt. ';
         } finally {

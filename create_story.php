@@ -4,13 +4,14 @@ require_once __DIR__ . '/inc/bootstrap.php';
 $title = '';
 $private = false;
 $size = 2; $finish = false; $pixabay = true;
-$mode='remote'; $localCount=2; $noPassword=false;
+$game='classic'; $mode='remote'; $localCount=2; $noPassword=false;
 $error = '';
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     rate_limit($conn, 'create', 10);
     $title = trim(input('title'));
     $participant = input('participation_password');
     $noPassword = $participant === '';
+    $game=input('game_mode')?:'classic';
     $mode = input('play_mode') ?: 'remote';
     $localCount = $mode==='remote'?2:local_player_count(input('local_count') ?: '2');
     $admin = input('admin_password');
@@ -18,7 +19,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $size = turn_size(input('sentences_per_turn') ?: '2');
     $finish = input('participant_finish') === '1';
     $pixabay = input('use_pixabay') === '1';
-    if (!in_array($mode,['local','remote'],true) || $localCount === null) {
+    if(!isset(game_modes()[$game])){$error='Wähle eine Spielvariante.';}
+    elseif (!in_array($mode,['local','remote'],true) || $localCount === null) {
         $error = 'Wähle einen Spielmodus und 2 bis 20 Personen.';
     } elseif ($size === null) {
         $error = 'Wähle zwischen 1 und 20 Sätzen pro Zug.';
@@ -32,7 +34,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $ph = $noPassword ? '' : hash_story_password($participant);
         $accessKey = $private && $noPassword ? bin2hex(random_bytes(32)) : null;
         $ah = hash_story_password($admin);
-        $conn->execute_query('INSERT INTO stories (title, participation_password_hash, admin_password_hash, is_private, sentences_per_turn, participant_finish, use_pixabay, play_mode, local_count, access_key) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', [$title, $ph, $ah, (int)$private, $size, (int)$finish, (int)$pixabay, $mode, $localCount, $accessKey]);
+        $conn->execute_query('INSERT INTO stories (title, participation_password_hash, admin_password_hash, is_private, sentences_per_turn, participant_finish, use_pixabay, play_mode, local_count, access_key, game_mode,game_seed) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', [$title, $ph, $ah, (int)$private, $size, (int)$finish, (int)$pixabay, $mode, $localCount, $accessKey,$game,bin2hex(random_bytes(32))]);
         $id = (int)$conn->insert_id;
         $story = find_story($conn, $id);
         grant($story, 'admin');
@@ -50,6 +52,7 @@ page_start('Neue Geschichte erstellen',['index'=>true,'path'=>'create_story.php'
 <label for="title">Titel</label>
 <input id="title" name="title" required maxlength="255" placeholder="z. B. Der Schlüssel im Regen" value="<?= escape($title) ?>">
 </section><section class="creation-step" id="create-mode"><div class="step-heading"><span class="creation-number">02</span><div><h2>Wie spielt ihr?</h2><p class="hint">Wählt eure gemeinsame Spielumgebung.</p></div></div>
+<fieldset class="game-picker"><legend>Spielvariante</legend><div class="game-mode-grid"><?php foreach(game_modes() as $key=>[$label,$description,$symbol]): ?><label class="choice game-mode-card"><input type="radio" name="game_mode" value="<?= escape($key) ?>" <?= $game===$key?'checked':'' ?>><span><span class="game-symbol" aria-hidden="true"><?= escape($symbol) ?></span><strong><?= escape($label) ?></strong><small><?= escape($description) ?></small></span></label><?php endforeach; ?></div></fieldset><h3>Spielumgebung</h3>
 <div class="visibility-options play-options">
 <label class="choice"><input type="radio" name="play_mode" value="local" <?= $mode==='local'?'checked':'' ?>><span><strong>An einem Gerät</strong><small>Reicht das Gerät nach jedem Zug weiter. Der nächste Satz erscheint erst nach der Übergabe.</small></span></label>
 <label class="choice"><input type="radio" name="play_mode" value="remote" <?= $mode==='remote'?'checked':'' ?>><span><strong>An mehreren Geräten</strong><small>Jede Person öffnet den Einladungslink auf dem eigenen Gerät.</small></span></label>

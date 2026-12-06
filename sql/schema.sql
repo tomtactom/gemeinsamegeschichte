@@ -10,6 +10,12 @@ CREATE TABLE IF NOT EXISTS stories (
     title_pending BOOLEAN NOT NULL DEFAULT FALSE,
     sentences_per_turn TINYINT UNSIGNED NOT NULL DEFAULT 2,
     play_mode ENUM('remote','local') NOT NULL DEFAULT 'remote',
+    game_mode VARCHAR(24) NOT NULL DEFAULT 'classic',
+    game_seed CHAR(64) CHARACTER SET ascii COLLATE ascii_bin NULL,
+    decision_pending BOOLEAN NOT NULL DEFAULT FALSE,
+    decision_a VARCHAR(300) NULL,
+    decision_b VARCHAR(300) NULL,
+    decision_choice VARCHAR(300) NULL,
     local_count TINYINT UNSIGNED NOT NULL DEFAULT 2,
     local_next TINYINT UNSIGNED NOT NULL DEFAULT 1,
     local_device CHAR(64) CHARACTER SET ascii COLLATE ascii_bin NULL,
@@ -77,4 +83,19 @@ CREATE TABLE IF NOT EXISTS story_audio (
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY (story_id,cache_key),
     FOREIGN KEY (story_id) REFERENCES stories(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS decision_votes (
+    story_id INT NOT NULL, version INT NOT NULL,
+    voter CHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+    choice TINYINT UNSIGNED NOT NULL,
+    PRIMARY KEY(story_id,version,voter),
+    FOREIGN KEY(story_id) REFERENCES stories(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+CREATE TABLE IF NOT EXISTS title_votes (
+    story_id INT NOT NULL,
+    voter CHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+    candidate CHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+    PRIMARY KEY(story_id,voter),
+    FOREIGN KEY(story_id) REFERENCES stories(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

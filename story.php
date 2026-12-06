@@ -13,6 +13,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET' && ($_GET['view'] ?? '') === 'state') {
     }
     header('Content-Type: application/json; charset=UTF-8');
     $liveState=turn_state($story);
+    $liveState['prompt']=game_prompt($story,$liveState);
+    if($liveState['status']==='decision'&&can_write($story)&&(!local_mode($story)||local_device_matches($story))){
+        [$a,$b]=decision_tally($conn,$id,(int)$liveState['version']);
+        $liveState['decisionProgress']=['submitted'=>$a+$b,'total'=>game_vote_target($story)];
+    }
     if($liveState['status']==='titles'){
         [$titleTotal,$titleSubmitted]=title_round_counts($conn,$id);
         $liveState['titleProgress']=['total'=>$titleTotal,'submitted'=>$titleSubmitted];
@@ -30,6 +35,11 @@ if (in_array($_SERVER['REQUEST_METHOD'],['GET','HEAD'],true) && ($_GET['view'] ?
     }
     [$theme]=story_theme(story_full_text($conn,$id));
     header('Content-Type: image/svg+xml; charset=UTF-8'); echo story_cover_svg($theme,$id); exit;
+}
+if ($_SERVER['REQUEST_METHOD']==='GET' && in_array($_GET['view']??'',['pdf','epub'],true)){
+    if(!can_read($story)||!story_revealed($story))fail(403,'Geschichte noch nicht verfügbar.');
+    export_story($conn,$story,$_GET['view']);
+    exit;
 }
 if ($_SERVER['REQUEST_METHOD'] === 'GET' && ($_GET['view'] ?? '') === 'text') {
     if (!can_read($story) || !story_revealed($story)) fail(403,'Geschichte noch nicht verfügbar.');
@@ -154,6 +164,45 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 redirect(story_url($id),$revealed?'Alle Titel sind da. Eure Geschichte ist bereit!':'Dein Titel wurde gespeichert.');
             }
         } catch(Throwable $e) { $conn->rollback(); throw $e; }
+    } elseif ($action === 'decision_vote') {
+        rate_limit($conn,'decision-vote:'.$id,60);
+        $choice=filter_var(input('choice'),FILTER_VALIDATE_INT,['options'=>['min_range'=>1,'max_range'=>2]]);
+        $version=filter_var(input('version'),FILTER_VALIDATE_INT,['options'=>['min_range'=>1]]);
+        if($choice===false||$version===false)fail(422,'Wähle eine Richtung.');
+        $conn->begin_transaction();
+        try{
+            $locked=find_story($conn,$id,true);
+            $last=story_snapshot($conn,$id);
+            if(!can_write($locked)||story_phase($locked)!=='decision'||(int)$last['last_id']!==$version){$conn->rollback();fail(409,'Diese Abstimmung ist nicht mehr verfügbar.');}
+            $voter=decision_voter($conn,$locked,$version);
+            if($voter===null){$conn->rollback();fail(403,'Keine weitere Stimme verfügbar.');}
+            // A local vote explicitly binds to the displayed seat, preventing double submits.
+            if(local_mode($locked)&&!hash_equals($voter,(string)input('seat_token'))){$conn->rollback();fail(409,'Die nächste Person ist an der Reihe.');}
+            $conn->execute_query('INSERT IGNORE INTO decision_votes(story_id,version,voter,choice) VALUES (?,?,?,?)',[$id,$version,$voter,$choice]);
+            [$a,$b]=decision_tally($conn,$id,$version);
+            if($a+$b>=game_vote_target($locked)){
+                $winner=$a>=$b?$locked['decision_a']:$locked['decision_b'];
+                $conn->execute_query('UPDATE stories SET decision_pending=0,decision_choice=?,decision_a=NULL,decision_b=NULL WHERE id=?',[$winner,$id]);
+            }
+            $conn->commit();
+        }catch(Throwable $e){$conn->rollback();throw $e;}
+        redirect(story_url($id),'Deine Stimme wurde gespeichert.');
+    } elseif ($action === 'title_vote') {
+        rate_limit($conn,'title-vote:'.$id,60);
+        $conn->begin_transaction();
+        try{
+            $locked=find_story($conn,$id,true);
+            if(!story_revealed($locked)||!can_read($locked)){$conn->rollback();fail(403,'Titelabstimmung noch nicht verfügbar.');}
+            $voter=title_vote_voter($conn,$locked);
+            if($voter===null){$conn->rollback();fail(403,'Nur Mitwirkende können abstimmen.');}
+            if(local_mode($locked)&&!hash_equals($voter,input('seat_token'))){$conn->rollback();fail(409,'Die nächste Person ist an der Reihe.');}
+            $candidate=null;
+            foreach(title_vote_candidates($conn,$id) as $entry)if(hash_equals(title_vote_token($id,$entry['writer']),input('candidate')))$candidate=$entry['writer'];
+            if($candidate===null){$conn->rollback();fail(422,'Wähle einen gültigen Titel.');}
+            $conn->execute_query('INSERT IGNORE INTO title_votes(story_id,voter,candidate) VALUES (?,?,?)',[$id,$voter,$candidate]);
+            $conn->commit();
+        }catch(Throwable $e){$conn->rollback();throw $e;}
+        redirect(story_url($id),'Deine Titelstimme wurde gespeichert.');
     } elseif ($action === 'add') {
         if (!can_write($story)) {
             fail(403, 'Teilnahme-Passwort erforderlich.');
@@ -176,7 +225,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $locked = find_story($conn, $id, true);
                 $last = $conn->execute_query('SELECT id FROM sentences WHERE story_id = ? ORDER BY id DESC LIMIT 1', [$id])->fetch_assoc();
                 $current = (int)($last['id'] ?? 0);
-                if (!can_write($locked) || $locked['status'] !== 'ongoing') {
+                if (!can_write($locked) || story_phase($locked) !== 'ongoing') {
                     $error = 'Die Geschichte ist aktuell nicht beschreibbar.';
                 } elseif ((int)$locked['sentences_per_turn'] !== $size || ($finish && !$locked['participant_finish'])) {
                     $error = 'Die Spielregeln haben sich geändert. Prüfe deinen Zug erneut.';
@@ -198,14 +247,20 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         $conn->commit();
                         redirect(story_url($id), 'Die Geschichte ist abgeschlossen.');
                     }
-                    foreach ($normalized as $value) {
+                    $complete = $finish || ($max !== null && $count + $size >= (int)$max);
+                    $decision=game_mode($locked)==='decision'&&!$complete;
+                    $options=$decision?decision_options(input('decision_a'),input('decision_b')):null;
+                    if($decision&&$options===null){$conn->rollback();fail(422,'Gib zwei unterschiedliche Handlungsrichtungen ein.');}
+                    foreach (game_insert_order($locked,$normalized) as $value) {
                         $conn->execute_query('INSERT INTO sentences (story_id,sentence) VALUES (?,?)', [$id,$value]);
                     }
                     $writer=contribution_writer($locked);
                     $conn->execute_query('INSERT IGNORE INTO story_writers (story_id,writer) VALUES (?,?)', [$id,$writer]);
-                    $complete = $finish || ($max !== null && $count + $size >= (int)$max);
                     $next=local_mode($locked) ? ((int)$locked['local_next'] % (int)$locked['local_count'])+1 : 1;
                     $conn->execute_query('UPDATE stories SET last_writer=?, status=?, local_next=?,title_pending=? WHERE id=?', [$writer,$complete?'completed':'ongoing',$next,$complete?title_round_needed($conn,$id):0,$id]);
+                    if(game_mode($locked)==='decision'){
+                        $conn->execute_query('UPDATE stories SET decision_pending=?,decision_a=?,decision_b=?,decision_choice=NULL WHERE id=?',[(int)$decision,$options[0]??null,$options[1]??null,$id]);
+                    }
                     $conn->commit();
                     unset($_SESSION['local_ready'][$id]);
                     // Cover lookup is independent of writing and title submission.
@@ -233,19 +288,32 @@ if(!$story['is_private'] && story_revealed($story) && !isset($_GET['key']) && !i
 }
 $seo['story_studio']=true;
 $phase=$read?story_phase($story):'access';
-$scene=$phase==='completed'?'finale':($phase==='titles'?'titles':(!$read?'access':($phase==='locked'?'paused':(local_mode($story)&&!$state['canSubmit']?'handoff':'writing'))));
+$scene=$phase==='completed'?'finale':($phase==='titles'?'titles':($phase==='decision'?'decision':(!$read?'access':($phase==='locked'?'paused':(local_mode($story)&&!$state['canSubmit']?'handoff':'writing')))));
 page_start($read ? $story['title'] : 'Private Geschichte',$seo);
 ?>
 <div class="story-studio" id="story-studio" data-scene="<?= escape($scene) ?>" data-focus="off">
 <div class="studio-topbar"><a class="studio-back" href="index.php"><span aria-hidden="true">←</span> Bibliothek</a><a class="studio-help" href="how-to.php">Spielhilfe <span aria-hidden="true">↗</span></a><?php if($read): ?><button class="studio-quiet" id="studio-focus" type="button" aria-pressed="false" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M8 3H3v5m13-5h5v5M3 16v5h5m13-5v5h-5"/></svg><span>Fokus</span></button><?php endif; ?></div>
 <header class="studio-heading"><div><p class="studio-kicker"><span class="studio-star" aria-hidden="true">✦</span> <?= $phase==='completed'?'Das gemeinsame Werk':($phase==='titles'?'Das Geheimnis vor dem Finale':($read?'Eine Geschichte im Werden':'Eine verschlossene Geschichte')) ?></p><h1 id="story-title"><?= escape($read ? $story['title'] : 'Private Geschichte') ?></h1>
-<?php if($read): ?><div class="studio-meta"><p class="story-badge" id="story-status" data-status="<?= escape($phase) ?>"><?= escape(status_label($phase)) ?></p><span><?= local_mode($story) ? 'Ein Gerät · '.(int)$story['local_count'].' Personen' : 'Online-Multiplayer' ?></span><span><?= $story['is_private']?'Privat':'Öffentlich' ?></span></div><?php endif; ?></div>
+<?php if($read): ?><div class="studio-meta"><p class="story-badge" id="story-status" data-status="<?= escape($phase) ?>"><?= escape(status_label($phase)) ?></p><span><?= local_mode($story) ? 'Ein Gerät · '.(int)$story['local_count'].' Personen' : 'Online-Multiplayer' ?></span><span><?= $story['is_private']?'Privat':'Öffentlich' ?></span><span><?= escape(game_modes()[game_mode($story)][0]) ?></span></div><?php endif; ?></div>
 <div class="studio-emblem" aria-hidden="true"><svg viewBox="0 0 120 120" fill="none"><circle cx="60" cy="60" r="52" stroke="currentColor" stroke-opacity=".23"/><circle cx="60" cy="60" r="39" stroke="currentColor" stroke-opacity=".2" stroke-dasharray="2 7"/><path d="M60 13 65 51 107 60 65 66 60 107 54 66 13 60 54 51Z" fill="currentColor" opacity=".18"/><path d="M60 36 66 54 84 60 66 66 60 84 54 66 36 60 54 54Z" fill="currentColor"/><circle cx="60" cy="60" r="6" fill="var(--studio-bg)"/></svg></div></header>
 <?php error_notice($error); ?>
 <?php if ($read): ?>
 <ol class="studio-journey" aria-label="Spielphase"><?php foreach(['writing'=>['01','Schreiben'],'titles'=>['02','Titelrunde'],'finale'=>['03','Auflösung']] as $step=>[$number,$name]): $current=$scene==='titles'?'titles':($scene==='finale'?'finale':'writing'); $done=($current==='titles'&&$step==='writing')||($current==='finale'&&$step!=='finale'); ?><li data-step="<?= $step ?>" <?= $current===$step?'aria-current="step"':'' ?> class="<?= $done?'journey-done':'' ?>"><span class="journey-number"><?= $done?'✓':$number ?></span><span><?= $name ?></span></li><?php endforeach; ?></ol>
 
-<?php if (story_phase($story)==='titles'): ?>
+<?php if (story_phase($story)==='decision'): ?>
+<?php $version=(int)$story['last_id'];$voter=decision_voter($conn,$story,$version);[$votesA,$votesB]=decision_tally($conn,$id,$version);$voted=$voter!==null&&$conn->execute_query('SELECT 1 FROM decision_votes WHERE story_id=? AND version=? AND voter=?',[$id,$version,$voter])->fetch_row(); ?>
+<section class="panel game-decision" id="decision-round" data-state-url="<?= escape(story_url($id).'&view=state') ?>">
+<p class="eyebrow">Zwei Wege · eine Geschichte</p><h2>Welche Richtung nimmt eure Geschichte?</h2>
+<?php if($write&&(!local_mode($story)||local_device_matches($story))): ?>
+<p id="decision-progress" role="status"><?= $votesA+$votesB ?> von <?= game_vote_target($story) ?> Stimmen</p>
+<?php if(local_mode($story)&&$voter!==null): ?><p>Reicht das Gerät an die nächste abstimmende Person weiter. Die Stimme bleibt verdeckt.</p><?php endif; ?>
+<?php if($voter!==null&&!$voted): ?><form method="post" class="decision-form" action="<?= escape(story_url($id)) ?>"><?php csrf_field(); ?><input type="hidden" name="action" value="decision_vote"><input type="hidden" name="version" value="<?= $version ?>"><?php if(local_mode($story)): ?><input type="hidden" name="seat_token" value="<?= escape($voter) ?>"><?php endif; ?>
+<div class="decision-paths"><?php foreach([1=>$story['decision_a'],2=>$story['decision_b']] as $choice=>$direction): ?><button type="submit" name="choice" value="<?= $choice ?>"><span class="game-symbol"><?= $choice===1?'↖':'↗' ?></span><span>Weg <?= $choice ?></span><strong><?= escape($direction) ?></strong></button><?php endforeach; ?></div></form>
+<?php else: ?><p>Deine Stimme ist abgegeben. Die nächste Runde beginnt nach der Entscheidung.</p><?php endif; ?>
+<p class="hint">Online entscheiden zwei verschiedene Browsersitzungen, am gemeinsamen Gerät alle Plätze. Bei Gleichstand gewinnt Weg 1.</p>
+<?php else: ?><p>Die Mitwirkenden stimmen gerade über den nächsten Handlungsverlauf ab.</p><?php endif; ?>
+<a href="<?= escape(story_url($id)) ?>">Status aktualisieren</a></section>
+<?php elseif (story_phase($story)==='titles'): ?>
 <?php [$total,$submitted]=title_round_counts($conn,$id); ?>
 <section class="panel title-round" id="title-round" data-state-url="<?= escape(story_url($id).'&view=state') ?>">
 <div class="title-constellation" aria-hidden="true"><span class="constellation-ring"></span><span class="sealed-card sealed-left">✧</span><span class="sealed-card sealed-center">✦</span><span class="sealed-card sealed-right">✧</span></div>
@@ -303,7 +371,7 @@ page_start($read ? $story['title'] : 'Private Geschichte',$seo);
 <noscript><p class="hint">Zum Vorlesen aktiviere JavaScript in deinem Browser.</p></noscript>
 </section>
 <header class="reading-heading"><p class="eyebrow">Das Finale · <?= escape($themeLabel) ?></p><h2>Die gemeinsame Geschichte</h2><div class="edition-stats"><span><?= contribution_count($conn,$id) ?> Sätze</span><span><?= max(1,(int)ceil(str_word_count($full)/200)) ?> Min. Lesezeit (ca.)</span><span>Vollständig aufgelöst</span></div></header>
-<div class="reading-text" id="reading-text"><?php $rows=$conn->execute_query('SELECT sentence FROM sentences WHERE story_id=? ORDER BY id',[$id]); $paragraph=[]; while($row=$rows->fetch_assoc()): $paragraph[]=$row['sentence']; if(count($paragraph)>=5): ?><p><?= escape(implode(' ',$paragraph)) ?></p><?php $paragraph=[]; endif; endwhile; if($paragraph): ?><p><?= escape(implode(' ',$paragraph)) ?></p><?php endif; ?></div><div class="reading-end"><span aria-hidden="true">✦</span><p>Ende.</p><span class="reading-end-sub">Aus vielen Gedanken wurde eine Geschichte.</span></div>
+<div class="reading-text" id="reading-text"><?php $rows=story_ordered_rows($conn,$id); $paragraph=[]; while($row=$rows->fetch_assoc()): $paragraph[]=$row['sentence']; if(count($paragraph)>=5): ?><p><?= escape(implode(' ',$paragraph)) ?></p><?php $paragraph=[]; endif; endwhile; if($paragraph): ?><p><?= escape(implode(' ',$paragraph)) ?></p><?php endif; ?></div><div class="reading-end"><span aria-hidden="true">✦</span><p>Ende.</p><span class="reading-end-sub">Aus vielen Gedanken wurde eine Geschichte.</span></div>
 </article>
 <section class="panel finale-options studio-perspectives">
 <p class="eyebrow">Die anderen Vorstellungen</p><h2>Eine Geschichte, viele Perspektiven</h2><p class="hint">Der ursprüngliche Titel bleibt erhalten. Mitwirkende können ihre eigene Interpretation ergänzen.</p>
@@ -319,7 +387,11 @@ page_start($read ? $story['title'] : 'Private Geschichte',$seo);
 <form method="post" class="suggest-form" action="<?= escape(story_url($id)) ?>"><?php csrf_field(); ?><input type="hidden" name="action" value="suggest"><label for="suggestion">Dein alternativer Titel</label><input id="suggestion" name="suggestion" maxlength="255" required value="<?= escape($own) ?>"><button type="submit">Titelperspektive speichern</button></form>
 <?php endif; ?>
 </section>
-<section class="panel finale-options studio-keepsake"><div><p class="eyebrow">Für später</p><h2>Geschichte mitnehmen</h2><p class="hint">Bewahre euer gemeinsames Werk auf.</p></div><div class="studio-keepsake-actions"><a class="button" href="<?= escape(story_url($id).'&view=text') ?>">Text herunterladen ↓</a><a class="button secondary" href="https://elevenreader.io/" rel="noopener noreferrer">ElevenReader ↗</a></div></section>
+<?php $candidates=title_vote_candidates($conn,$id);$titleVoter=title_vote_voter($conn,$story);$alreadyVoted=$titleVoter!==null&&$conn->execute_query('SELECT 1 FROM title_votes WHERE story_id=? AND voter=?',[$id,$titleVoter])->fetch_row(); ?>
+<?php if($candidates): ?><section class="panel finale-options title-ballot"><p class="eyebrow">Euer Publikumspreis</p><h2>Welcher Titel gefällt dir am besten?</h2><p class="hint">Eine Stimme je mitwirkender Person. Der Originaltitel bleibt unverändert.</p>
+<?php if($titleVoter!==null&&!$alreadyVoted): ?><form method="post" action="<?= escape(story_url($id)) ?>"><?php csrf_field(); ?><input type="hidden" name="action" value="title_vote"><?php if(local_mode($story)): ?><input type="hidden" name="seat_token" value="<?= escape($titleVoter) ?>"><?php endif; ?><div class="title-ballot-grid"><?php foreach($candidates as $candidate): ?><button type="submit" class="secondary" name="candidate" value="<?= escape(title_vote_token($id,$candidate['writer'])) ?>"><?= escape($candidate['title']) ?></button><?php endforeach; ?></div></form><?php else: ?><p class="hint">Aktueller Stand der Abstimmung</p><?php endif; ?>
+<div class="title-results"><?php foreach($candidates as $candidate): ?><div><span><?= escape($candidate['title']) ?></span><strong><?= (int)$candidate['votes'] ?> <?= (int)$candidate['votes']===1?'Stimme':'Stimmen' ?></strong></div><?php endforeach; ?></div></section><?php endif; ?>
+<section class="panel finale-options studio-keepsake"><div><p class="eyebrow">Für später</p><h2>Geschichte mitnehmen</h2><p class="hint">Bewahre euer gemeinsames Werk auf.</p></div><div class="studio-keepsake-actions"><a class="button" href="<?= escape(story_url($id).'&view=text') ?>">TXT ↓</a><a class="button secondary" href="<?= escape(story_url($id).'&view=pdf') ?>">PDF ↓</a><a class="button secondary" href="<?= escape(story_url($id).'&view=epub') ?>">EPUB ↓</a><?php if($canNarrate&&speech_enabled()&&$audioParts): ?><button id="mp3-download" class="secondary" type="button" data-parts="<?= $audioParts ?>" data-url="<?= escape(story_url($id)) ?>">MP3 ↓</button><button id="mp3-cancel" class="secondary" type="button" hidden>Abbrechen</button><p id="mp3-status" role="status" class="hint"></p><?php endif; ?><?php if(!$story['is_private']): ?><button id="share-story" type="button" class="secondary" data-share-url="<?= escape(public_url(story_url($id))??story_url($id)) ?>" data-share-title="<?= escape($story['title']) ?>">Geschichte teilen ↗</button><div id="share-fallback" hidden><a id="share-whatsapp" rel="noopener noreferrer" target="_blank">WhatsApp</a> · <a id="share-email">E-Mail</a> · <button class="secondary" type="button" id="share-copy">Link kopieren</button><p id="share-status" class="hint" role="status"></p></div><?php endif; ?><a class="button secondary" href="https://elevenreader.io/" rel="noopener noreferrer">ElevenReader ↗</a></div></section>
 <?php elseif (local_mode($story) && !$state['canSubmit']): ?>
 <section class="panel handoff-panel studio-handoff">
 <div class="handoff-orbit" aria-hidden="true"><span></span><i>✦</i><span></span></div><p class="eyebrow">Das nächste Kapitel beginnt</p><p class="studio-handoff-tag">Geräteübergabe</p>
@@ -335,31 +407,32 @@ page_start($read ? $story['title'] : 'Private Geschichte',$seo);
 <aside class="studio-context">
 <section class="panel context-panel" id="live-story" data-state-url="<?= escape(story_url($id) . '&view=state') ?>" data-version="<?= escape($state['version']) ?>" data-status="<?= escape($story['status']) ?>" data-size="<?= $size ?>" data-local="<?= local_mode($story)?'1':'0' ?>">
 <div class="clue-top"><span class="clue-index">FRAGMENT / 01</span><span class="clue-lock">◈ &nbsp; Nur ein Satz</span></div>
-<p class="eyebrow">Dein einziger Hinweis</p><h2>Der letzte Satz</h2>
+<p class="eyebrow">Dein einziger Hinweis</p><h2><?= game_mode($story)==='reverse'?'Der folgende Satz':'Der letzte Satz' ?></h2>
 <div class="clue-paper"><span class="clue-quote" aria-hidden="true">„</span><p id="last-sentence" class="last-sentence"><?= escape($state['last'] ?? 'Noch kein Satz. Hier beginnt eure Geschichte.') ?></p><span class="clue-underline" aria-hidden="true"></span></div>
 <div class="clue-footer"><span aria-hidden="true">✦</span> Was daraus wird, entscheidest du.</div>
 </section>
 <p class="connection" id="connection-status" role="status"><span id="connection-text">Automatische Aktualisierung verfügbar.</span> <a href="<?= escape(story_url($id)) ?>">Aktualisieren</a></p>
-<?php if($write): ?><div class="studio-context-note"><span class="studio-note-icon" aria-hidden="true">◈</span><div><strong>Dein Zug bleibt teilweise geheim.</strong><p>Nur dein letzter Satz erscheint bei der nächsten Person.</p></div></div><?php endif; ?>
+<?php if($write): ?><div class="studio-context-note"><span class="studio-note-icon" aria-hidden="true">◈</span><div><strong>Dein Zug bleibt teilweise geheim.</strong><p><?= game_mode($story)==='reverse'?'Dein erster Satz erscheint bei der nächsten Person.':'Nur dein letzter Satz erscheint bei der nächsten Person.' ?></p></div></div><?php endif; ?>
 </aside>
 <?php if ($write): ?>
 <form method="post" action="<?= escape(story_url($id)) ?>" class="panel turn-form" id="turn-form">
 <?php csrf_field(); ?><input type="hidden" name="action" value="add">
 <input type="hidden" name="version" value="<?= escape($state['version']) ?>">
-<div class="atelier-heading"><div><p class="eyebrow">Schreibatelier</p><h2><?= local_mode($story) ? 'Person '.(int)$story['local_next'].' · Dein Zug' : 'Dein Zug' ?></h2></div><span class="atelier-quill" aria-hidden="true">✎</span></div>
+<?php $prompt=game_prompt($story,$state); ?><div id="game-prompt" class="game-prompt" <?= $prompt===null?'hidden':'' ?>><?php if($prompt): ?><p class="eyebrow"><?= escape($prompt['label']) ?></p><div class="prompt-items"><?php foreach($prompt['items'] as $item): ?><strong><?= escape($item) ?></strong><?php endforeach; ?></div><p class="hint"><?= escape($prompt['hint']) ?></p><?php endif; ?></div><div class="atelier-heading"><div><p class="eyebrow">Schreibatelier</p><h2><?= local_mode($story) ? 'Person '.(int)$story['local_next'].' · Dein Zug' : 'Dein Zug' ?></h2></div><span class="atelier-quill" aria-hidden="true">✎</span></div>
 <p id="turn-status" role="status"><?= $state['waiting'] ? 'Eine andere Person ist jetzt an der Reihe.' : ($state['canSubmit'] ? 'Du kannst deinen Zug schreiben.' : 'Die Geschichte ist gerade pausiert.') ?></p>
 <div id="waiting-panel" class="waiting-panel" <?= $state['canSubmit'] ? 'hidden' : '' ?>><div class="waiting-art" aria-hidden="true"><span>✦</span><i></i><i></i><i></i></div><h3>Die Geschichte reist weiter.</h3><p>Der nächste Hinweis erscheint automatisch, sobald jemand weitergeschrieben hat.</p><button type="button" class="button secondary" data-copy-link="<?= escape(share_story_url($story)) ?>" hidden>Person einladen · Link kopieren</button><p class="hint copy-feedback" role="status"></p></div>
 <div id="turn-progress-wrap" class="progress-wrap"><div class="atelier-progress-top"><p id="turn-progress" class="turn-progress" aria-live="polite">0 von <?= $size ?> Sätzen fertig</p><span id="studio-progress-label" aria-hidden="true">Dein Beitrag</span></div><div class="progress-track" aria-hidden="true"><?php for($i=1;$i<=$size;$i++): ?><span></span><?php endfor; ?></div><div id="studio-sentence-nav" class="sentence-nav" role="group" aria-label="Zu einem Satz springen" hidden></div></div>
 <fieldset id="turn-fields" <?= $state['canSubmit'] ? '' : 'disabled' ?>>
 <legend class="hint"><?= $size ?> Sätze · je bis zu 300 Zeichen</legend>
 <?php for($i=1;$i<=$size;$i++): $name=$i===1?'sentence':'sentence'.$i; ?>
-<div class="sentence-sheet" data-sentence="<?= $i ?>" data-last="<?= $i===$size?'1':'0' ?>">
-<label for="<?= $name ?>" class="step-label"><span class="step-number"><?= $i ?></span><span>Satz <?= $i ?></span><span class="sentence-visibility"><?= $i===$size?'↗ Wird weitergegeben':'◈ Bleibt verborgen' ?></span></label>
+<div class="sentence-sheet" data-sentence="<?= $i ?>" data-last="<?= $i===(game_mode($story)==='reverse'?1:$size)?'1':'0' ?>">
+<label for="<?= $name ?>" class="step-label"><span class="step-number"><?= $i ?></span><span>Satz <?= $i ?></span><span class="sentence-visibility"><?= $i===(game_mode($story)==='reverse'?1:$size)?'↗ Wird weitergegeben':'◈ Bleibt verborgen' ?></span></label>
 <textarea id="<?= $name ?>" name="<?= $name ?>" rows="3" required maxlength="300" placeholder="<?= $i===1?'Was passiert als Nächstes?':'Wie geht es weiter?' ?>" aria-describedby="sentence-help <?= $name ?>-feedback"><?= escape($drafts[$i] ?? '') ?></textarea>
 <div class="sentence-footer"><p id="<?= $name ?>-feedback" class="hint sentence-feedback"></p><span class="sentence-check" aria-hidden="true">✓</span></div></div>
 <?php endfor; ?>
 <details class="studio-rules"><summary>Wie zählt ein Satz?</summary><p id="sentence-help" class="hint">Beende jeden Satz mit einem Punkt. Satzzeichen innerhalb wörtlicher Rede zählen nicht als Satzende. Beispiel: „Kommst du mit?“, fragte sie.</p></details>
 <?php if ($story['participant_finish']): ?><label class="check finish-choice"><input type="checkbox" name="finish" value="1" <?= $finish?'checked':'' ?>> Mit diesem Zug das Schreiben beenden und die Titelrunde starten.</label><?php endif; ?>
+<?php if(game_mode($story)==='decision'): ?><fieldset id="decision-options" class="decision-options"><legend>Zwei mögliche Richtungen für den nächsten Zug</legend><p class="hint">Die anderen wählen gemeinsam, wie es weitergeht. Beim Abschluss sind keine Richtungen nötig.</p><label for="decision-a">Weg 1</label><input id="decision-a" name="decision_a" maxlength="300" value="<?= escape(input('decision_a')) ?>"><label for="decision-b">Weg 2</label><input id="decision-b" name="decision_b" maxlength="300" value="<?= escape(input('decision_b')) ?>"></fieldset><?php endif; ?>
 <div class="studio-submit"><p class="hint">Nach dem Absenden wird dein Zug Teil der Geschichte.</p><button type="submit" id="turn-submit"><span><?= $size ?> <?= $size===1?'Satz':'Sätze' ?> weitergeben</span><span aria-hidden="true">→</span></button></div>
 </fieldset>
 <p id="turn-conflict" class="notice" hidden>Ein neuer Satz ist angekommen. Dein Entwurf bleibt erhalten. Lies den Hinweis und prüfe, ob deine Sätze noch passen.</p>
