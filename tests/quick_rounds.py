@@ -36,7 +36,7 @@ for client,name in [(b,'Alex'),(c,'Sam')]:
     p2=get(client,link);post(client,path,p2,action='round_join',player_name=name)
 assert state(a,path)['round']['players']==[{'seat':1,'name':'Mika'},{'seat':2,'name':'Alex'},{'seat':3,'name':'Sam'}]
 assert state(a,path)['canSubmit']==False
-post(b,path,get(b,path),403,action='round_start')
+post(b,path,get(b,'create_story.php'),403,action='round_start')
 post(a,path,get(a,path),action='round_start')
 assert state(a,path)['canSubmit'] and not state(b,path)['canSubmit']
 post(b,path,get(b,path),409,action='add',version='0',sentence='Zu früh.',sentence2='Noch einmal.')
@@ -83,4 +83,8 @@ a,path,p=create('dice',local=True,slots=2,rounds=1,deck='emotion')
 post(a,path,p,action='round_start',player_1='A',player_2='B')
 post(a,path,get(a,path),action='ready')
 assert len(state(a,path)['prompt']['items'])==1 and state(a,path)['prompt']['label']=='Dein Gefühl'
+p=get(a,path);version=str(state(a,path)['version']);initial=state(a,path)['prompt'];assert initial['rerolls']==3
+for n in [2,1,0]:
+    prompt=json.loads(post(a,path,p,action='dice_reroll',version=version)[0]);assert prompt['rerolls']==n and state(a,path)['prompt']==prompt
+post(a,path,p,409,action='dice_reroll',version=version)
 print('Emotions integrated into the new dice deck')

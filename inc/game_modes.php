@@ -26,7 +26,7 @@ function game_prompt(array $story,array $state):?array {
     if($seed==='')return null;
     $scope=(string)($state['version']??0).':'.contribution_writer($story);
     if($mode==='dice'){
-        if(quick_round($story))return dice_prompt($story,$seed,$scope);
+        if(quick_round($story)){ $roll=dice_roll_count($story,$state);$prompt=dice_prompt($story,$seed,$scope.':roll:'.$roll);$prompt['rerolls']=3-$roll;$prompt['version']=(int)$state['version'];return $prompt; }
         return ['label'=>'Deine Story Dice','items'=>[
             game_pick($seed,$scope.':object',['Schlüssel','Uhr','Spiegel','Feder','Kompass','Brief','Maske','Koffer','Kerze','Muschel','Karte','Glas','Ring','Buch','Schirm','Kamera']),
             game_pick($seed,$scope.':place',['Wald','Bahnhof','Dach','Insel','Bibliothek','Keller','Mond','Brücke','Markt','Garten','Leuchtturm','Höhle','Zug','Museum','Theater','Wüste']),

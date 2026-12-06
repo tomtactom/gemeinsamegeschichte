@@ -6,18 +6,18 @@ require_once __DIR__.'/inc/bootstrap.php';
 if($_SERVER['REQUEST_METHOD']==='POST')fail(405,'Nicht verfügbar.');
 page_start('How-to & FAQ',['index'=>true,'path'=>'how-to.php','description'=>'Lerne das gemeinsame Schreibspiel mit einer animierten Beispielgeschichte kennen: Spielregeln, Multiplayer, Titelrunde, Vorlesen und häufige Fragen.']);
 $chapters=[
-['01','Der Anfang','Mika erstellt eine Geschichte','Der Schlüssel im Regen','Mika','Eine Idee, drei Personen und zwei Sätze pro Zug. Mika erstellt die Geschichte, erlaubt den Abschluss durch Teilnehmende und teilt den Einladungslink mit Alex und Sam.','create'],
+['01','Der Anfang','Mika erstellt eine Geschichte','Der Schlüssel im Regen','Mika','Eine Idee, drei Personen und zwei Sätze pro Zug. Mika erstellt eine private Runde für drei Personen. Alex und Sam treten mit ihren Spielnamen bei. Gemeinsam beginnen sie.','create'],
 ['02','Mikas Zug','Zwei Sätze entstehen','Unter der Tür lag ein kleiner Umschlag.','Mika','Mika schreibt: „Der Regen trommelte gegen das Fenster. Unter der Tür lag ein kleiner Umschlag.“ Nur der zweite Satz wird weitergegeben.','write'],
 ['03','Alex ist dran','Eine neue Perspektive','Unter der Tür lag ein kleiner Umschlag.','Alex','Alex kennt nur den Titel und diesen letzten Satz. Alex schreibt: „Darin steckte ein goldener Schlüssel. Er passte zu keiner Tür im Haus.“','handoff'],
 ['04','Sams Zug','Die Überraschung','Er passte zu keiner Tür im Haus.','Sam','Sam ergänzt: „Im Garten öffnete er einen winzigen Briefkasten. Darin leuchtete eine Karte zum Mond.“ Die Runde beendet das Schreiben.','write'],
-['05','Titelrunde','Drei Vorstellungen','Die Geschichte bleibt verdeckt.','Alle','Mika nennt sie „Post im Regen“, Alex „Der goldene Schlüssel“ und Sam „Die Karte zum Mond“. Die Titel bleiben bis zur letzten Abgabe verdeckt.','titles'],
+['05','Titelrunde','Drei Vorstellungen','Optional vor dem Lesen.','Alle','Mika nennt sie „Post im Regen“, Alex „Der goldene Schlüssel“ und Sam „Die Karte zum Mond“. Bei aktivierter verdeckter Titelrunde bleiben Geschichte und Titel bis zur letzten Abgabe geheim.','titles'],
 ['06','Das Finale','Alles ergibt eine Geschichte','Der Schlüssel im Regen','Alle','Der Regen trommelte gegen das Fenster. Unter der Tür lag ein kleiner Umschlag. Darin steckte ein goldener Schlüssel. Er passte zu keiner Tür im Haus. Im Garten öffnete er einen winzigen Briefkasten. Darin leuchtete eine Karte zum Mond.','reveal'],
 ];
 $faqs=[
 'Spiel & Regeln'=>[
 ['Wie funktioniert Gemeinsame Geschichte?','Eine Person erstellt einen Titel und legt die Anzahl der Sätze je Zug fest. Jede Person schreibt ihren Abschnitt, sieht nur den Titel und den letzten Satz und gibt den letzten eigenen Satz weiter. Nach dem Abschluss folgt die verdeckte Titelrunde.'],
 ['Wie funktioniert die Entscheidungsgeschichte?','Bei neuen Runden gibt es nach einem Durchlauf zwei mögliche Richtungen. Ältere Runden behalten ihren bisherigen Rhythmus. In neuen Runden stimmen alle Plätze ab. Bei Gleichstand gewinnt Weg 1. Falls Stimmen fehlen, kann die Verwaltung nach Absprache eine Richtung auswählen und die Runde fortsetzen.'],
-['Was ist mit Emotionsroulette passiert?','Für neue Runden findest du die Emotionen im Story-Dice-Würfelstapel. Frühere Emotionsgeschichten bleiben unverändert.'],
+['Was ist mit Emotionsroulette passiert?','Für neue Runden findest du die Emotionen im Story-Dice-Würfelstapel. Du kannst bis zu dreimal neu würfeln. Frühere Emotionsgeschichten bleiben unverändert.'],
 ['Wie viele Sätze kann ich schreiben?','Pro Zug sind 1 bis 20 Sätze einstellbar. Standardmäßig sind es zwei. Jeder Satz enthält höchstens 300 Zeichen und endet mit Punkt, Frage- oder Ausrufezeichen. Satzzeichen innerhalb wörtlicher Rede zählen nicht als Satzende.'],
 ['Warum sehe ich nur einen Satz?','Das ist die zentrale Spielidee: Jede Person entwickelt ihre eigene Vorstellung. Erst im Finale wird die vollständige Geschichte sichtbar.'],
 ['Wann endet eine Geschichte?','Die Verwaltung kann sie abschließen oder ein Satzlimit festlegen. Bei aktivierter Abschlussoption können auch Teilnehmende mit ihrem Zug das Schreiben beenden. Das Ende eines vollständigen Zugs leitet die Titelrunde ein.'],
