@@ -71,7 +71,9 @@
     seek.addEventListener('input',()=>{seeking=true;updateTime();});
     seek.addEventListener('change',()=>{if(url&&Number.isFinite(audio.duration)&&audio.duration>0)audio.currentTime=Number(seek.value)/1000*audio.duration;seeking=false;updateTime();});
     seek.addEventListener('blur',()=>{seeking=false;updateTime();});
-    speed.addEventListener('change',()=>{audio.playbackRate=Number(speed.value);});
+    const storedSpeed=window.GGPreferences?.get('speed');if(storedSpeed&&Array.from(speed.options||[]).some(option=>option.value===storedSpeed))speed.value=storedSpeed;
+    speed.addEventListener('change',()=>{audio.playbackRate=Number(speed.value);window.GGPreferences?.set('speed',speed.value);});
+    document.addEventListener?.('gg-preferences-change',()=>{if(!window.GGPreferences?.allowed()){speed.value='1';audio.playbackRate=1;}});
     volume.addEventListener('input',()=>{audio.volume=Number(volume.value);if(audio.volume>0)audio.muted=false;});
     mute.addEventListener('click',()=>{audio.muted=!audio.muted;if(!audio.muted&&audio.volume===0)audio.volume=.75;});
     audio.addEventListener('volumechange',()=>{const muted=audio.muted||audio.volume===0;mute.setAttribute('aria-pressed',String(muted));mute.setAttribute('aria-label',muted?'Ton einschalten':'Ton stummschalten');volume.value=String(audio.volume);});

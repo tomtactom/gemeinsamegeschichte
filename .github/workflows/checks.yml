@@ -49,6 +49,7 @@ jobs:
           node --check js/guide.js
           node --check js/story-studio.js
           node --check js/game-modes.js
+          node --check js/preferences.js
           node tests/mp3_test.js
           node tests/player_test.js
           node --check sw.js

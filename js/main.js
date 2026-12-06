@@ -35,7 +35,7 @@ if (live) {
     let decisionNeeded=live.dataset.decisionNeedsOptions==='1';
     let currentVersion = Number(live.dataset.version);
     let allowed = !!fields && !fields.disabled;
-    let stale = false, sending = false, polling = false, authLost = false;
+    let stale = false, sending = false, polling = false, authLost = false, transitionPending=false, failures=0;
     let currentStatus = live.dataset.status;
     let lastTitle = title.textContent;
     let waiting = !!fields && fields.disabled && currentStatus === 'ongoing';
@@ -67,8 +67,8 @@ if (live) {
         submit.disabled = sending || !allowed || stale || !valid.every(Boolean)||(needsOptions&&(!a||!b||a.toLocaleLowerCase('de')===b.toLocaleLowerCase('de')));
         conflict.hidden = !stale;
         accept.hidden = !stale || !allowed || sending;
-        reload.hidden = !authLost && currentStatus !== 'completed';
-        const message = authLost ? 'Deine Anmeldung ist abgelaufen. Öffne die Geschichte erneut.' :
+        reload.hidden = !authLost && !transitionPending && currentStatus !== 'completed';
+        const message = transitionPending?'Die Spielphase hat gewechselt. Kopiere bei Bedarf deinen Entwurf und öffne dann die nächste Runde.':authLost ? 'Deine Anmeldung ist abgelaufen. Öffne die Geschichte erneut.' :
             currentStatus === 'completed' ? 'Die Geschichte ist fertig. Du kannst sie jetzt lesen.' :
             currentStatus === 'locked' ? 'Die Geschichte ist pausiert.' :
             waiting ? 'Eine andere Person ist jetzt an der Reihe.' :
@@ -107,7 +107,7 @@ if (live) {
         }
     });
     async function poll() {
-        if (polling || sending || authLost || document.hidden) return;
+        if (polling || sending || authLost || transitionPending || document.hidden || !navigator.onLine) return;
         polling = true;
         try {
             const response = await fetch(live.dataset.stateUrl, {cache:'no-store', credentials:'same-origin', signal: AbortSignal.timeout(10000)});
@@ -121,7 +121,13 @@ if (live) {
             if (!response.ok) throw new Error('state');
             const state = await response.json();
             if (sending) return;
-            if (state.status === 'titles' || state.status === 'decision' || (isLocal && (state.handoff || state.version !== currentVersion || state.status === 'completed'))) {
+            failures=0;
+            if (state.status === 'titles' || state.status === 'decision' || state.status==='completed' || (isLocal && (state.handoff || state.version !== currentVersion))) {
+                if(!isLocal&&form&&draft()){
+                    transitionPending=true;allowed=false;waiting=false;currentStatus=state.status;
+                    document.dispatchEvent(new CustomEvent('game-prompt',{detail:null}));
+                    connection.textContent='Neue Spielphase verfügbar. ';updateForm();return;
+                }
                 last.textContent = '';
                 if (form) { inputs.forEach(input=>{input.value='';}); fields.disabled=true; form.hidden=true; }
                 location.reload(); return;
@@ -148,14 +154,16 @@ if (live) {
             if(title.textContent!==state.title)title.textContent = state.title;
             const nextClue=state.status === 'completed' ? 'Die Geschichte ist abgeschlossen.' : state.last ?? 'Noch kein Satz. Hier beginnt eure Geschichte.';
             if(last.textContent!==nextClue)last.textContent=nextClue;
-            status.textContent = ({ongoing:'Laufend', locked:'Pausiert', completed:'Abgeschlossen'})[state.status] ?? '';
+            const phaseText=({ongoing:'Laufend', locked:'Pausiert', completed:'Abgeschlossen'})[state.status] ?? '';
+            if(status.textContent!==phaseText)status.textContent=phaseText;
             if(status.dataset.status!==state.status)status.dataset.status = state.status;
-            connection.textContent = state.status === 'completed' ? 'Die ganze Geschichte ist jetzt verfügbar. ' : 'Live verbunden. ';
+            if(connection.textContent!=='Live verbunden. ')connection.textContent='Live verbunden. ';
             updateForm();
             if(state.canSubmit)document.dispatchEvent(new CustomEvent('game-prompt',{detail:state.prompt??null}));
             else document.dispatchEvent(new CustomEvent('game-prompt',{detail:null}));
         } catch {
-            connection.textContent = 'Verbindung unterbrochen. Dein Entwurf bleibt erhalten; erneuter Versuch folgt. ';
+            failures=Math.min(4,failures+1);
+            if(connection.textContent!=='Verbindung unterbrochen. Dein Entwurf bleibt erhalten; erneuter Versuch folgt. ')connection.textContent = 'Verbindung unterbrochen. Dein Entwurf bleibt erhalten; erneuter Versuch folgt. ';
         } finally {
             polling = false;
         }
@@ -163,9 +171,12 @@ if (live) {
     if (isLocal) window.addEventListener('pagehide',()=>{ if (sending) { inputs.forEach(input=>{input.value='';}); last.textContent=''; } });
     updateForm();
     poll();
-    setInterval(poll, 3000);
-    window.addEventListener('online', poll);
-    document.addEventListener('visibilitychange', () => { if (!document.hidden) poll(); });
+    let pollTimer;
+    const schedule=()=>{clearTimeout(pollTimer);if(document.hidden||transitionPending||authLost||!navigator.onLine)return;pollTimer=setTimeout(async()=>{await poll();schedule();},failures?Math.min(30000,3000*2**failures):(allowed?6000:3000));};
+    schedule();
+    window.addEventListener('online',()=>{poll();schedule();});
+    window.addEventListener('offline',()=>{clearTimeout(pollTimer);connection.textContent='Verbindung unterbrochen. Dein Entwurf bleibt erhalten.';});
+    document.addEventListener('visibilitychange',()=>{if(!document.hidden)poll();schedule();});
 }
 
 
@@ -345,11 +356,12 @@ if(readingBook&&readingProgress){
         readingBook.dataset.readingSize=value;
         choices.forEach(button=>button.setAttribute('aria-pressed',String(button.dataset.readingSize===value)));
     };
-    let saved='normal';try{saved=localStorage.getItem('gg-reading-size')==='large'?'large':'normal';}catch{}
+    let saved=window.GGPreferences?.get('reading')==='large'?'large':'normal';
     setSize(saved);
     choices.forEach(button=>{button.hidden=false;button.addEventListener('click',()=>{
-        setSize(button.dataset.readingSize);try{localStorage.setItem('gg-reading-size',button.dataset.readingSize);}catch{}
+        setSize(button.dataset.readingSize);window.GGPreferences?.set('reading',button.dataset.readingSize);
     });});
+    document.addEventListener('gg-preferences-change',()=>{if(!window.GGPreferences?.allowed())setSize('normal');});
     readingProgress.hidden=false;
     if(!document.getElementById('story-studio')){
     let scheduled=false;

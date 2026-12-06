@@ -31,6 +31,24 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         } catch(Throwable $e) { $conn->rollback(); throw $e; }
         unset($_SESSION['local_ready'][$id]);
         redirect(story_url($id,true),'Gerätebindung aufgehoben. Das nächste bestätigte Gerät übernimmt.');
+    } elseif ($action === 'resolve_decision' || $action === 'reveal_titles') {
+        if(!authorized($story,'admin'))fail(403,'Verwaltungszugang erforderlich.');
+        $conn->begin_transaction();
+        try{
+            $locked=find_story($conn,$id,true);
+            if(!authorized($locked,'admin')){$conn->rollback();fail(403,'Verwaltungszugang erforderlich.');}
+            if($action==='resolve_decision'){
+                $choice=input('choice');
+                if(story_phase($locked)!=='decision'||!in_array($choice,['1','2'],true)){$conn->rollback();fail(409,'Entscheidung nicht mehr verfügbar.');}
+                $winner=$choice==='1'?$locked['decision_a']:$locked['decision_b'];
+                $conn->execute_query('UPDATE stories SET decision_pending=0,decision_choice=?,decision_a=NULL,decision_b=NULL WHERE id=?',[$winner,$id]);
+            }else{
+                if(story_phase($locked)!=='titles'){$conn->rollback();fail(409,'Titelrunde nicht mehr verfügbar.');}
+                $conn->execute_query('UPDATE stories SET title_pending=0 WHERE id=?',[$id]);
+            }
+            $conn->commit();
+        }catch(Throwable $e){$conn->rollback();throw $e;}
+        redirect(story_url($id,true),$action==='resolve_decision'?'Entscheidung abgeschlossen.':'Titelrunde vorzeitig aufgelöst.');
     } elseif ($action === 'update') {
         if (!authorized($story, 'admin')) {
             fail(403, 'Admin-Anmeldung erforderlich.');
@@ -96,6 +114,11 @@ page_start($authorized ? 'Verwaltung: ' . $story['title'] : 'Geschichte verwalte
 <?php if (story_revealed($story) && !$story['is_private'] && $story['use_pixabay']): ?><form method="post" class="panel" action="<?= escape(story_url($id,true)) ?>"><?php csrf_field(); ?><input type="hidden" name="action" value="refresh_image"><h2>Illustration</h2><p class="hint">Pixabay-Bild anhand des Geschichtentextes erneut suchen.</p><button type="submit" class="secondary">Bild suchen / aktualisieren</button></form><?php endif; ?>
 <?php if (local_mode($story) && $story['local_device'] !== null): ?>
 <form method="post" class="panel" action="<?= escape(story_url($id,true)) ?>"><?php csrf_field(); ?><input type="hidden" name="action" value="reset_device"><h2>Gemeinsames Gerät wechseln</h2><p class="hint">Bei Geräte- oder Sitzungsverlust kannst du die Bindung aufheben. Beiträge, Reihenfolge und Titelperspektiven bleiben erhalten.</p><button class="secondary" type="submit" data-confirm="Gerätebindung aufheben?">Gerätebindung aufheben</button></form>
+<?php endif; ?>
+<?php if(story_phase($story)==='decision'): $snapshot=story_snapshot($conn,$id);[$a,$b]=decision_tally($conn,$id,(int)$snapshot['last_id']); ?>
+<section class="panel"><h2>Entscheidungsrunde abschließen</h2><p class="hint">Wenn Personen fehlen, kannst du die Runde nach Absprache fortsetzen. Aktuell: <?= $a+$b ?> von <?= game_vote_target($story) ?> Stimmen.</p><form method="post" action="<?= escape(story_url($id,true)) ?>"><?php csrf_field(); ?><input type="hidden" name="action" value="resolve_decision"><label for="resolve-choice">Handlungsrichtung</label><select id="resolve-choice" name="choice"><option value="1" <?= $a>=$b?'selected':'' ?>><?= escape($story['decision_a']) ?> (<?= $a ?> Stimmen)</option><option value="2" <?= $b>$a?'selected':'' ?>><?= escape($story['decision_b']) ?> (<?= $b ?> Stimmen)</option></select><button class="secondary" type="submit" data-confirm="Entscheidung vorzeitig abschließen?">Entscheidung abschließen</button></form></section>
+<?php elseif(story_phase($story)==='titles'): ?>
+<section class="panel"><h2>Fehlende Titel überspringen</h2><p class="hint">Wenn eine Person ihre Browsersitzung verloren hat oder nicht mehr teilnehmen kann, lässt sich die Geschichte nach Absprache auflösen. Bereits abgegebene Titel bleiben erhalten.</p><form method="post" action="<?= escape(story_url($id,true)) ?>"><?php csrf_field(); ?><button class="secondary" name="action" value="reveal_titles" data-confirm="Geschichte jetzt für alle berechtigten Personen auflösen?">Titelrunde vorzeitig auflösen</button></form></section>
 <?php endif; ?>
 <form method="post" action="<?= escape(story_url($id, true)) ?>" class="panel admin-settings">
 <?php csrf_field(); ?><input type="hidden" name="action" value="update">

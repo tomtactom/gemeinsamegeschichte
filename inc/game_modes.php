@@ -5,7 +5,7 @@ function game_modes():array {
         'classic'=>['Stille Post','Nur der letzte Satz bleibt sichtbar.','✉'],
         'decision'=>['Entscheidungsgeschichte','Nach jedem nicht abschließenden Zug wählt ihr zwischen zwei möglichen Handlungsrichtungen.','⑂'],
         'reverse'=>['Rückwärtsgeschichte','Beginnt am Ende und schreibt jeweils die Vorgeschichte. Das Finale erscheint chronologisch.','↶'],
-        'dice'=>['Story Dice','Drei zufällige Begriffe inspirieren jeden Zug.','⚄'],
+        'dice'=>['Story Dice','Drei Impulse, freie Wahl: Greife auf, was zu deiner Idee passt.','⚄'],
         'secret'=>['Das geheime Motiv','Jede Person erhält ein persönliches, geheimes erzählerisches Ziel.','◈'],
         'emotion'=>['Emotionsroulette','Eine wechselnde emotionale Stimmung inspiriert jeden Zug.','♡'],
     ];
@@ -30,10 +30,10 @@ function game_prompt(array $story,array $state):?array {
             game_pick($seed,$scope.':object',['Schlüssel','Uhr','Spiegel','Feder','Kompass','Brief','Maske','Koffer','Kerze','Muschel','Karte','Glas','Ring','Buch','Schirm','Kamera']),
             game_pick($seed,$scope.':place',['Wald','Bahnhof','Dach','Insel','Bibliothek','Keller','Mond','Brücke','Markt','Garten','Leuchtturm','Höhle','Zug','Museum','Theater','Wüste']),
             game_pick($seed,$scope.':event',['Begegnung','Verwandlung','Fund','Reise','Geheimnis','Versprechen','Verwechslung','Sturm','Rätsel','Abschied','Rückkehr','Überraschung','Flucht','Einladung','Entdeckung','Wunder'])
-        ],'hint'=>'Lass dich von den drei Begriffen inspirieren. Sie sind keine automatische Textvorgabe.'];
+        ],'hint'=>'Wähle einen Begriff, kombiniere mehrere oder lass einen unpassenden Impuls weg. Der Spielzug bleibt frei.'];
     }
-    if($mode==='emotion')return ['label'=>'Deine emotionale Stimmung','items'=>[game_pick($seed,$scope.':emotion',['Neugier','Freude','Sehnsucht','Trauer','Wut','Erleichterung','Staunen','Angst','Zuneigung','Scham','Hoffnung','Überraschung','Ekel','Dankbarkeit','Nostalgie','Geborgenheit','Enttäuschung','Stolz','Mitgefühl','Unruhe'])],'hint'=>'Lass die Stimmung im Geschehen, Verhalten oder Erleben einer Figur spürbar werden.'];
-    if($mode==='secret')return ['label'=>'Dein geheimes Motiv','items'=>[game_pick($seed,'secret:'.contribution_writer($story),['Ein scheinbar unwichtiges Detail gewinnt Bedeutung.','Eine Figur sucht Zugehörigkeit.','Etwas Verlorenes taucht unerwartet wieder auf.','Eine Figur schützt ein Geheimnis.','Zwei Gegensätze finden eine Verbindung.','Eine Figur entdeckt einen neuen Handlungsspielraum.','Ein ungewöhnliches Objekt verbindet Ereignisse.','Eine unerwartete Begegnung verändert die Geschichte.','Eine Figur findet Mut, etwas auszusprechen.','Ein Missverständnis eröffnet eine neue Möglichkeit.','Eine Erinnerung beeinflusst eine Entscheidung.','Ein Versprechen verbindet zwei Figuren.'])],'hint'=>'Nur du siehst dieses Motiv während deines Zugs. Nutze es subtil; es wird nicht veröffentlicht.'];
+    if($mode==='emotion')return ['label'=>'Deine emotionale Stimmung','items'=>[game_pick($seed,$scope.':emotion',['Neugier','Freude','Sehnsucht','Trauer','Wut','Erleichterung','Staunen','Angst','Zuneigung','Scham','Hoffnung','Überraschung','Ekel','Dankbarkeit','Nostalgie','Geborgenheit','Enttäuschung','Stolz','Mitgefühl','Unruhe'])],'hint'=>'Lass die Stimmung im Verhalten, im Umfeld oder im Erleben einer Figur spürbar werden. Du kannst sie auch als Kontrast zur bisherigen Handlung verwenden.'];
+    if($mode==='secret')return ['label'=>'Dein geheimes Motiv','items'=>[game_secret_motif($story,contribution_writer($story))],'hint'=>'Dein Motiv begleitet dich durch die Runde. Im Finale kannst du es für dich aufdecken und mit der Gruppe besprechen.'];
     if($mode==='reverse')return ['label'=>'Schreibe in die Vergangenheit','items'=>['Was geschah unmittelbar davor?'],'hint'=>'Schreibe deine eigenen Sätze in normaler zeitlicher Reihenfolge. Dein erster Satz wird zum nächsten Hinweis.'];
     if($mode==='decision'&&!empty($story['decision_choice']))return ['label'=>'Eure gewählte Richtung','items'=>[$story['decision_choice']],'hint'=>'Greife die gemeinsam gewählte Handlungsrichtung in deinem Zug auf.'];
     return null;
@@ -81,3 +81,5 @@ function local_voter_seat(array $story,string $voter):int{
     for($i=1;$i<=(int)$story['local_count'];$i++)if(hash_equals(local_seat_writer($story,$i),$voter))return $i;
     return 0;
 }
+
+function game_secret_motif(array $story,string $writer):string{return game_pick((string)$story['game_seed'],'secret:'.$writer,['Ein scheinbar unwichtiges Detail gewinnt Bedeutung.','Eine Figur sucht Zugehörigkeit.','Etwas Verlorenes taucht unerwartet wieder auf.','Eine Figur schützt ein Geheimnis.','Zwei Gegensätze finden eine Verbindung.','Eine Figur entdeckt einen neuen Handlungsspielraum.','Ein ungewöhnliches Objekt verbindet Ereignisse.','Eine unerwartete Begegnung verändert die Geschichte.','Eine Figur findet Mut, etwas auszusprechen.','Ein Missverständnis eröffnet eine neue Möglichkeit.','Eine Erinnerung beeinflusst eine Entscheidung.','Ein Versprechen verbindet zwei Figuren.']);}

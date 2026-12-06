@@ -3,8 +3,8 @@
 // story responses, authentication, invitation links, drafts, or audio.
 const ROOT = new URL('./', self.location.href);
 const PREFIX = 'gemeinsamegeschichte-static:'+ROOT.pathname+':';
-const CACHE = PREFIX+'v2026-12-06-5';
-const ASSETS = ['offline.html','css/styles.css','js/main.js','js/pwa.js','manifest.webmanifest','assets/icon.svg','assets/icon-192.png','assets/icon-512.png','assets/icon-180.png','assets/icon-16.png','assets/icon-32.png','assets/icon-48.png','assets/icon-96.png','assets/icon-144.png','assets/icon-256.png','assets/safari-pinned-tab.svg','favicon.ico','browserconfig.xml','js/experience.js','js/player.js','js/guide.js','js/story-studio.js','css/story-studio.css','css/game-modes.css','js/game-modes.js'];
+const CACHE = PREFIX+'v2026-12-06-6';
+const ASSETS = ['offline.html','css/styles.css','js/main.js','js/pwa.js','manifest.webmanifest','assets/icon.svg','assets/icon-192.png','assets/icon-512.png','assets/icon-180.png','assets/icon-16.png','assets/icon-32.png','assets/icon-48.png','assets/icon-96.png','assets/icon-144.png','assets/icon-256.png','assets/safari-pinned-tab.svg','favicon.ico','browserconfig.xml','js/experience.js','js/player.js','js/guide.js','js/story-studio.js','css/story-studio.css','css/game-modes.css','js/game-modes.js','css/preferences.css','js/preferences.js'];
 const PATHS = new Map(ASSETS.map(path=>[new URL(path,ROOT).pathname,new URL(path,ROOT).href]));
 self.addEventListener('install', event=>{
     event.waitUntil((async()=>{
@@ -32,12 +32,14 @@ self.addEventListener('fetch',event=>{
     const asset=PATHS.get(url.pathname);
     if(!asset||!(url.search===''||/^\?v=\d+$/.test(url.search)))return;
     event.respondWith((async()=>{
-        // Network first prevents old JS/PHP contracts from lingering after a deployment.
+        // A filemtime-versioned asset is immutable for that version. Never
+        // serve a different version from cache while online.
+        if(url.search){const versioned=await caches.match(req,{cacheName:CACHE});if(versioned)return versioned;}
         try{
             const response=await fetch(req);
             if(response.ok&&!response.redirected&&response.type==='basic'){
                 const cache=await caches.open(CACHE);
-                try{await cache.put(asset,response.clone());}catch{}
+                try{await cache.put(url.search?req:asset,response.clone());}catch{}
             }
             return response;
         }catch{

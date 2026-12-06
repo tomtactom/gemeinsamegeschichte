@@ -16,7 +16,7 @@ $chapters=[
 $faqs=[
 'Spiel & Regeln'=>[
 ['Wie funktioniert Gemeinsame Geschichte?','Eine Person erstellt einen Titel und legt die Anzahl der Sätze je Zug fest. Jede Person schreibt ihren Abschnitt, sieht nur den Titel und den letzten Satz und gibt den letzten eigenen Satz weiter. Nach dem Abschluss folgt die verdeckte Titelrunde.'],
-['Wie funktioniert die Entscheidungsgeschichte?','Nach jedem nicht abschließenden Zug gibt es zwei mögliche Richtungen. Online wird die Zahl der nötigen Stimmen beim Erstellen gewählt; am gemeinsamen Gerät stimmen alle Plätze ab. Bei Gleichstand gewinnt Weg 1.'],
+['Wie funktioniert die Entscheidungsgeschichte?','Nach jedem nicht abschließenden Zug gibt es zwei mögliche Richtungen. Online wird die Zahl der nötigen Stimmen beim Erstellen gewählt; am gemeinsamen Gerät stimmen alle Plätze ab. Bei Gleichstand gewinnt Weg 1. Falls Stimmen fehlen, kann die Verwaltung nach Absprache eine Richtung auswählen und die Runde fortsetzen.'],
 ['Wie viele Sätze kann ich schreiben?','Pro Zug sind 1 bis 20 Sätze einstellbar. Standardmäßig sind es zwei. Jeder Satz enthält höchstens 300 Zeichen und endet mit einem Punkt. Satzzeichen innerhalb wörtlicher Rede zählen nicht als Satzende.'],
 ['Warum sehe ich nur einen Satz?','Das ist die zentrale Spielidee: Jede Person entwickelt ihre eigene Vorstellung. Erst im Finale wird die vollständige Geschichte sichtbar.'],
 ['Wann endet eine Geschichte?','Die Verwaltung kann sie abschließen oder ein Satzlimit festlegen. Bei aktivierter Abschlussoption können auch Teilnehmende mit ihrem Zug das Schreiben beenden. Das Ende eines vollständigen Zugs leitet die Titelrunde ein.'],
