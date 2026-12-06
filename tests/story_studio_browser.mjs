@@ -80,6 +80,8 @@ try{
     await page.locator('#free-turn').fill('Was war das? Ein Pinguin stand an der Tür!');
     assert.equal(await page.locator('#turn-submit').isEnabled(),true);
     assert.equal(await page.locator('#sentence').inputValue(),'Was war das?');
+    await context.setOffline(true);assert.equal(await page.locator('#turn-submit').isEnabled(),false);assert.equal(await page.locator('#free-turn').inputValue(),'Was war das? Ein Pinguin stand an der Tür!');
+    await context.setOffline(false);await page.locator('#turn-submit').waitFor({state:'visible'});
     await page.locator('#turn-submit').click();
     await page.getByRole('button',{name:/Ich bin Kim/}).click();
     assert.equal(await page.locator('#last-sentence').textContent(),'Ein Pinguin stand an der Tür!');
@@ -91,4 +93,27 @@ try{
     await page.locator('#read-all').click();assert.equal(await page.locator('#reading-book').isVisible(),true);
     assert(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1),'Quick round overflow');
     assert.deepEqual(errors,[]);await context.close();console.log('Real browser quick local round, unified editor and shared reveal passed');
+    const hostContext=await browser.newContext({viewport:{width:768,height:1024}}), guestContext=await browser.newContext({viewport:{width:360,height:800}});
+    const host=await hostContext.newPage(),guest=await guestContext.newPage();const onlineErrors=[];
+    for(const p of [host,guest])p.on('pageerror',e=>onlineErrors.push(String(e)));
+    await host.goto(origin+'/create_story.php');await host.locator('#cookie-reject').click();
+    await host.locator('input[name=play_mode][value=remote]').check();await host.locator('#round-slots').fill('2');
+    await host.locator('#player-name').fill('Mika');await host.locator('#title').fill('Gemeinsames Finale Browser');
+    await host.locator('.quick-advanced summary').click();await host.locator('#rounds').fill('1');await host.locator('#create-submit').click();
+    await host.locator('#round-lobby').waitFor();
+    const invitation=await host.locator('#round-lobby [data-copy-link]').getAttribute('data-copy-link');
+    await guest.goto(new URL(invitation,host.url()).href);await guest.locator('#cookie-reject').click();await guest.locator('#join-name').fill('Alex');await guest.getByRole('button',{name:'Mitspielen',exact:true}).click();
+    await host.locator('#lobby-start').click();await host.locator('#free-turn').fill('Ein Toaster sprach. Er bat um Urlaub!');
+    await host.locator('#turn-submit').click();
+    await guest.locator('#free-turn').waitFor({state:'visible'});await guest.locator('#free-turn').fill('Der Koffer war gepackt. Alle staunten!');
+    await guest.locator('#turn-submit').click();await host.locator('#online-finale').waitFor();await guest.locator('#online-finale').waitFor();
+    await guest.locator('#sync-join').click();await host.locator('#sync-join').click();
+    await guest.waitForFunction(()=>document.getElementById('sync-text').textContent==='Ein Toaster sprach.');
+    await host.locator('[data-sync-move=next]').click();
+    await guest.waitForFunction(()=>document.getElementById('sync-text').textContent==='Er bat um Urlaub!');
+    await guest.locator('#sync-leave').click();assert.equal(await guest.locator('#reading-book').isVisible(),true);
+    await host.getByRole('button',{name:'Noch eine Runde!'}).click();await host.locator('#round-lobby').waitFor();
+    await guest.locator('#rematch-join button').click();await guest.locator('#round-lobby').waitFor();assert.equal(new URL(guest.url()).search,new URL(host.url()).search);
+    assert.deepEqual(onlineErrors,[]);await hostContext.close();await guestContext.close();
+    console.log('Synchronized online finale and seamless rematch in two Chromium sessions passed');
 }finally{await browser.close();}

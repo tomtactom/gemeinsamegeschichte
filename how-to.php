@@ -21,6 +21,7 @@ $faqs=[
 ['Wie viele Sätze kann ich schreiben?','Pro Zug sind 1 bis 20 Sätze einstellbar. Standardmäßig sind es zwei. Jeder Satz enthält höchstens 300 Zeichen und endet mit Punkt, Frage- oder Ausrufezeichen. Satzzeichen innerhalb wörtlicher Rede zählen nicht als Satzende.'],
 ['Warum sehe ich nur einen Satz?','Das ist die zentrale Spielidee: Jede Person entwickelt ihre eigene Vorstellung. Erst im Finale wird die vollständige Geschichte sichtbar.'],
 ['Wann endet eine Geschichte?','Die Verwaltung kann sie abschließen oder ein Satzlimit festlegen. Bei aktivierter Abschlussoption können auch Teilnehmende mit ihrem Zug das Schreiben beenden. Das Ende eines vollständigen Zugs leitet die Titelrunde ein.'],
+['Wie lesen wir die Geschichte gemeinsam auf mehreren Geräten?','Im Finale kann die Spielleitung das gemeinsame Lesen starten. Alle anderen wählen Live mitlesen. Die Spielleitung blättert Satz für Satz; jede Person kann jederzeit selbst weiterlesen. Sobald eine Folgerunde bereitsteht, findet die bisherige Gruppe im Finale einen direkten Einstieg.'],
 ['Was passiert in der Titelrunde?','Bei neuen Runden ist die verdeckte Titelrunde optional. Wenn sie aktiv ist, geben alle Mitwirkenden ihren eigenen Titel vor der Auflösung ab. Nach dem Lesen sind Titelvorschläge und eine Abstimmung ebenfalls möglich. Der ursprüngliche Titel bleibt erhalten.'],
 ],
 'Mitspielen & Zugang'=>[

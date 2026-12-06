@@ -56,22 +56,23 @@ if (live) {
         });
         const progressText = valid.filter(Boolean).length + ' von ' + inputs.length + ' Sätzen fertig';
         if (progress.textContent !== progressText) progress.textContent = progressText;
-        fields.disabled = sending || (!allowed&&!transitionPending);
-        editor?.sync(allowed,transitionPending,sending);
-        if(transitionPending)inputs.forEach(input=>input.readOnly=true);
+        const preserve=!allowed&&draft()&&!isLocal;
+        fields.disabled = sending || (!allowed&&!transitionPending&&!preserve);
+        editor?.sync(allowed,transitionPending||preserve,sending);
+        inputs.forEach(input=>input.readOnly=transitionPending||preserve);
         // A waiting player sees a focused waiting view, unless a draft needs to remain visible.
         fields.hidden = !allowed && !draft();
         progressWrap.hidden = fields.hidden;
         waitingPanel.hidden = !waiting || currentStatus !== 'ongoing';
         const options=document.getElementById('decision-options');
         const needsOptions=!!options&&decisionNeeded&&!form.elements.finish?.checked;
-        if(options){options.hidden=!needsOptions&&!transitionPending;options.disabled=(!needsOptions||!allowed||sending)&&!transitionPending;if(transitionPending)options.querySelectorAll('input').forEach(input=>input.readOnly=true);}
+        if(options){options.hidden=!needsOptions&&!transitionPending&&!(preserve&&(form.elements.decision_a?.value||form.elements.decision_b?.value));options.disabled=(!needsOptions||!allowed||sending)&&!transitionPending&&!preserve;options.querySelectorAll('input').forEach(input=>input.readOnly=transitionPending||preserve);}
         const a=form.elements.decision_a?.value.trim()||'',b=form.elements.decision_b?.value.trim()||'';
-        submit.disabled = sending || !allowed || stale || !valid.every(Boolean)||(editor&&!editor.valid())||(needsOptions&&(!a||!b||a.toLocaleLowerCase('de')===b.toLocaleLowerCase('de')));
+        submit.disabled = sending || !navigator.onLine || !allowed || stale || !valid.every(Boolean)||(editor&&!editor.valid())||(needsOptions&&(!a||!b||a.toLocaleLowerCase('de')===b.toLocaleLowerCase('de')));
         conflict.hidden = !stale;
         accept.hidden = !stale || !allowed || sending;
         reload.hidden = !authLost && !transitionPending && currentStatus !== 'completed';
-        const copyDraft=document.getElementById('copy-draft');if(copyDraft)copyDraft.hidden=!transitionPending||!draft();
+        const copyDraft=document.getElementById('copy-draft');if(copyDraft)copyDraft.hidden=!draft()||!(transitionPending||authLost||!allowed||stale||!navigator.onLine);
         const message = transitionPending?'Die Spielphase hat gewechselt. Kopiere bei Bedarf deinen Entwurf und öffne dann die nächste Runde.':authLost ? 'Deine Anmeldung ist abgelaufen. Öffne die Geschichte erneut.' :
             currentStatus === 'completed' ? 'Die Geschichte ist fertig. Du kannst sie jetzt lesen.' :
             currentStatus === 'locked' ? 'Die Geschichte ist pausiert.' :
@@ -93,14 +94,15 @@ if (live) {
         updateForm();
         if(editor)editor.focus();else inputs[0].focus();
     });
+    window.addEventListener('beforeunload',event=>{if(form&&!sending&&draft()){event.preventDefault();event.returnValue='';}});
     form?.addEventListener('submit', event => {
-        if (sending || !allowed || stale || submit.disabled || !inputs.every(input => validTurnSentence(input.value))) {
+        if (sending || !navigator.onLine || !allowed || stale || submit.disabled || !inputs.every(input => validTurnSentence(input.value))) {
             event.preventDefault();
             updateForm();
             return;
         }
         // Keep successful form controls enabled until the browser serializes them.
-        if (form.elements.finish?.checked && !window.confirm('Schreiben endgültig beenden und die verdeckte Titelrunde starten?')) {
+        if (form.elements.finish?.checked && !window.confirm('Die Geschichte nach diesem Zug beenden?')) {
             event.preventDefault(); return;
         }
         sending = true;
@@ -130,6 +132,7 @@ if (live) {
             if (!response.ok) throw new Error('state');
             const state = await response.json();
             if (sending) return;
+            const justReady=!allowed&&state.canSubmit&&!isLocal;
             failures=0;
             if (state.status === 'lobby' || state.status === 'titles' || state.status === 'decision' || state.status==='completed' || (isLocal && (state.handoff || state.version !== currentVersion))) {
                 if(!isLocal&&form&&draft()){
@@ -138,16 +141,16 @@ if (live) {
                     connection.textContent='Neue Spielphase verfügbar. ';updateForm();return;
                 }
                 last.textContent = '';
-                if (form) { inputs.forEach(input=>{input.value='';}); fields.disabled=true; form.hidden=true; }
+                if (form) { editor?.clear(); inputs.forEach(input=>{input.value='';});['decision_a','decision_b'].forEach(name=>{if(form.elements[name])form.elements[name].value='';}); fields.disabled=true; form.hidden=true; }
                 location.reload(); return;
             }
             if (form && state.size !== inputs.length && state.status !== 'completed') {
-                allowed = false; authLost = true;
+                allowed = false; authLost = true; transitionPending=!!draft();
                 updateForm();
                 turnStatus.textContent = 'Die Satzanzahl wurde geändert. Kopiere bei Bedarf deinen Entwurf und aktualisiere die Seite.';
                 return;
             }
-            if (form && (state.version !== currentVersion || state.title !== lastTitle)) {
+            if (form && (state.version !== currentVersion || state.title !== lastTitle || (allowed&&!state.canSubmit&&!isLocal))) {
                 if (draft()) stale = true;
                 else {
                     version.value = String(state.version);
@@ -169,6 +172,7 @@ if (live) {
             if(status.dataset.status!==state.status)status.dataset.status = state.status;
             if(connection.textContent!=='Live verbunden. ')connection.textContent='Live verbunden. ';
             updateForm();
+            if(justReady&&document.visibilityState==='visible'&&!draft()){const cue=document.getElementById('turn-status');cue?.classList.add('turn-arrived');}
             if(state.canSubmit)document.dispatchEvent(new CustomEvent('game-prompt',{detail:state.prompt??null}));
             else document.dispatchEvent(new CustomEvent('game-prompt',{detail:null}));
         } catch {
@@ -184,8 +188,8 @@ if (live) {
     let pollTimer;
     const schedule=()=>{clearTimeout(pollTimer);if(document.hidden||transitionPending||authLost||!navigator.onLine)return;pollTimer=setTimeout(async()=>{await poll();schedule();},failures?Math.min(30000,3000*2**failures):(allowed?6000:3000));};
     schedule();
-    window.addEventListener('online',()=>{poll();schedule();});
-    window.addEventListener('offline',()=>{clearTimeout(pollTimer);connection.textContent='Verbindung unterbrochen. Dein Entwurf bleibt erhalten.';});
+    window.addEventListener('online',()=>{updateForm();poll();schedule();});
+    window.addEventListener('offline',()=>{clearTimeout(pollTimer);connection.textContent='Verbindung unterbrochen. Dein Entwurf bleibt erhalten.';updateForm();});
     document.addEventListener('visibilitychange',()=>{if(!document.hidden)poll();schedule();});
 }
 

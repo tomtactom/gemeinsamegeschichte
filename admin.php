@@ -57,11 +57,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $story=find_story($conn,$id);$new=(int)($story['next_round_id']??0);
             if(!$new){
                 rate_limit($conn,'create',10);$admin=bin2hex(random_bytes(16));
-                $new=round_create($conn,['title'=>random_story_title(),'participant'=>'','private'=>true,'size'=>(int)$story['sentences_per_turn'],'finish'=>(bool)$story['participant_finish'],'pixabay'=>false,'mode'=>$story['play_mode'],'slots'=>(int)$story['round_slots'],'game'=>game_mode($story),'max'=>$story['max_sentences'],'every'=>(int)$story['decision_every'],'deck'=>$story['prompt_deck'],'titles'=>(bool)$story['title_round_enabled'],'name'=>'Person 1'],$admin,true,round_players($conn,$id));
-                $conn->execute_query('UPDATE stories SET next_round_id=? WHERE id=?',[$new,$id]);
+                $new=round_create($conn,['title'=>random_story_title(),'participant'=>'','private'=>true,'size'=>(int)$story['sentences_per_turn'],'finish'=>(bool)$story['participant_finish'],'pixabay'=>false,'mode'=>$story['play_mode'],'slots'=>(int)$story['round_slots'],'game'=>game_mode($story),'max'=>$story['max_sentences'],'every'=>(int)$story['decision_every'],'deck'=>$story['prompt_deck'],'titles'=>(bool)$story['title_round_enabled'],'name'=>'Person 1'],$admin,true,round_players($conn,$id),$id);
             }
         }finally{$conn->execute_query('SELECT RELEASE_LOCK(?)',[$lock]);}
         $target=find_story($conn,$new);
+        if(!authorized($target,'admin'))grant($target,'admin');
         if(no_participation_password($target))$_SESSION['open_story'][$new]=$target['access_key'];
         redirect(story_url($new),'Neue Runde bereit. Die bisherige Online-Gruppe findet den Einstieg im Finale.');
     } elseif ($action === 'update') {

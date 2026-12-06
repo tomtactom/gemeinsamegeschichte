@@ -36,7 +36,7 @@
             // Explicit shortcut, never intercept ordinary Enter or IME input.
             if(event.key==='Enter'&&(event.ctrlKey||event.metaKey)&&!event.isComposing&&input.dataset.ready==='true'&&i<inputs.length-1&&!inputs[i+1].closest('fieldset').disabled){event.preventDefault();inputs[i+1].focus();}
         });});
-        if(inputs.length>2)nav.hidden=false;
+        if(inputs.length>2&&studio.dataset.quick!=='1')nav.hidden=false;
         if('MutationObserver' in window){const observer=new MutationObserver(sync);inputs.forEach(input=>observer.observe(input,{attributes:true,attributeFilter:['data-ready']}));observer.observe(document.getElementById('turn-fields'),{attributes:true,attributeFilter:['disabled']});}
         sync();
     }
@@ -62,7 +62,7 @@
     if(meter&&percent&&reading){
         // Measure the actual story text, not the cover or audiobook interface.
         let queued=false;
-        function update(){queued=false;const rect=reading.getBoundingClientRect();const top=window.innerHeight*.24,bottom=window.innerHeight*.85;const range=Math.max(1,rect.height-(bottom-top));const value=rect.bottom<=bottom?100:Math.max(0,Math.min(100,Math.round((top-rect.top)/range*100)));meter.value=value;percent.textContent='Gelesen · '+value+' %';}
+        function update(){queued=false;if(reading.closest('[hidden]'))return;const rect=reading.getBoundingClientRect();const top=window.innerHeight*.24,bottom=window.innerHeight*.85;const range=Math.max(1,rect.height-(bottom-top));const value=rect.bottom<=bottom?100:Math.max(0,Math.min(100,Math.round((top-rect.top)/range*100)));meter.value=value;percent.textContent='Gelesen · '+value+' %';}
         const schedule=()=>{if(!queued){queued=true;requestAnimationFrame(update);}};
         window.addEventListener('scroll',schedule,{passive:true});window.addEventListener('resize',schedule,{passive:true});
         if('ResizeObserver' in window)new ResizeObserver(schedule).observe(reading);update();

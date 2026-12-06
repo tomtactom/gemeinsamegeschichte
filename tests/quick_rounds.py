@@ -103,3 +103,16 @@ for n in [2,1,0]:
     prompt=json.loads(post(a,path,p,action='dice_reroll',version=version)[0]);assert prompt['rerolls']==n and state(a,path)['prompt']==prompt
 post(a,path,p,409,action='dice_reroll',version=version)
 print('Emotions integrated into the new dice deck')
+
+a,path,p=create('classic',slots=2,rounds=2)
+b=browser();post(b,path,get(b,invite(p)),action='round_join',player_name='Alex')
+post(a,path,get(a,path),action='round_start')
+p=get(a,path)
+post(a,path,p,action='round_skip',expected_seat='1',expected_turn='0',expected_skip='0')
+assert state(a,path)['round']['next']==2
+post(a,path,p,action='round_skip',expected_seat='2',expected_turn='0',expected_skip='1')
+assert state(a,path)['round']['next']==1
+post(a,path,p,409,action='round_skip',expected_seat='1',expected_turn='0',expected_skip='0')
+add(a,path,get(a,path),sentence='Ein Brief lag dort.',sentence2='Er öffnete ihn.')
+post(a,path,get(a,path),409,action='add',version=str(state(a,path)['version']),sentence='Mein Entwurf bleibt.',sentence2='Noch ein Satz.')
+print('Skip revision prevents replay after full rotation; waiting draft rejected safely')
