@@ -4,7 +4,7 @@ require_once __DIR__ . '/inc/bootstrap.php';
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     fail(405, 'Diese Anfragemethode ist nicht verfügbar.');
 }
-$result = $conn->query("SELECT id, title, play_mode, game_mode, sentences_per_turn, CASE WHEN title_pending=1 AND status='completed' THEN 'titles' WHEN decision_pending=1 AND status='ongoing' THEN 'decision' ELSE status END AS status FROM stories WHERE is_private = 0 ORDER BY created_at DESC, id DESC");
+$result = $conn->query("SELECT id, title, play_mode, game_mode, sentences_per_turn, CASE WHEN round_slots>0 AND round_started=0 AND status='ongoing' THEN 'lobby' WHEN title_pending=1 AND status='completed' THEN 'titles' WHEN decision_pending=1 AND status='ongoing' THEN 'decision' ELSE status END AS status FROM stories WHERE is_private = 0 ORDER BY created_at DESC, id DESC");
 page_start('Gemeinsam Geschichten schreiben',['index'=>true,'path'=>'index.php','description'=>'Das kreative Multiplayer-Schreibspiel: Schreibt gemeinsam Satz für Satz, gebt eigene Titel ab und entdeckt die fertige Geschichte. Am selben Gerät oder online.']);
 ?>
 <section class="hero landing-hero">
@@ -17,7 +17,7 @@ page_start('Gemeinsam Geschichten schreiben',['index'=>true,'path'=>'index.php',
 <?php if (!$result->num_rows): ?>
 <div class="panel empty-state"><h3>Hier beginnt etwas Neues.</h3><p>Aktuell gibt es keine öffentlichen Geschichten.</p><a href="create_story.php">Die erste Geschichte erstellen →</a></div>
 <?php else: ?>
-<div class="filter-bar" id="story-filter" hidden><div><label for="story-search">Geschichte finden</label><input id="story-search" type="search" placeholder="Titel suchen …"></div><div><label for="status-filter">Status</label><select id="status-filter"><option value="">Alle</option><option value="ongoing">Laufend</option><option value="titles">Titelrunde</option><option value="decision">Entscheidungsrunde</option><option value="completed">Abgeschlossen</option><option value="locked">Pausiert</option></select></div><p id="filter-count" class="hint" role="status"></p><button type="button" class="secondary" id="clear-filter" hidden>Filter zurücksetzen</button></div>
+<div class="filter-bar" id="story-filter" hidden><div><label for="story-search">Geschichte finden</label><input id="story-search" type="search" placeholder="Titel suchen …"></div><div><label for="status-filter">Status</label><select id="status-filter"><option value="">Alle</option><option value="lobby">Wartet auf Mitspielende</option><option value="ongoing">Laufend</option><option value="titles">Titelrunde</option><option value="decision">Entscheidungsrunde</option><option value="completed">Abgeschlossen</option><option value="locked">Pausiert</option></select></div><p id="filter-count" class="hint" role="status"></p><button type="button" class="secondary" id="clear-filter" hidden>Filter zurücksetzen</button></div>
 <div class="story-list">
 <?php while ($row = $result->fetch_assoc()): ?>
 <article class="panel story-card" data-story-status="<?= escape($row['status']) ?>">

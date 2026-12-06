@@ -14,6 +14,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET' && ($_GET['view'] ?? '') === 'state') {
     header('Content-Type: application/json; charset=UTF-8');
     $liveState=turn_state($story);
     $liveState['prompt']=game_prompt($story,$liveState);
+    $liveState['round']=round_info($conn,$story);
     $liveState['decisionNeedsOptions']=decision_needs_options($conn,$story);
     if($liveState['status']==='decision'&&can_write($story)&&(!local_mode($story)||local_device_matches($story))){
         [$a,$b]=decision_tally($conn,$id,(int)$liveState['version']);
@@ -107,6 +108,48 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         unset($_SESSION['grants']['participation'][$id],$_SESSION['local_ready'][$id]);
         session_regenerate_id(true);
         redirect(story_url($id));
+    } elseif (in_array($action,['round_join','round_start','round_skip'],true)) {
+        if(!can_write($story)||!quick_round($story))fail(403,'Rundenzugang erforderlich.');
+        $conn->begin_transaction();try{
+            $locked=find_story($conn,$id,true);
+            if(!can_write($locked)||!quick_round($locked)){$conn->rollback();fail(403,'Rundenzugang erforderlich.');}
+            if($action==='round_skip'){
+                if(!authorized($locked,'admin')||story_phase($locked)!=='ongoing'||local_mode($locked)){$conn->rollback();fail(403,'Überspringen nicht verfügbar.');}
+                $conn->execute_query('UPDATE stories SET local_next=? WHERE id=?',[((int)$locked['local_next']%(int)$locked['round_slots'])+1,$id]);
+            }elseif(story_phase($locked)!=='lobby'){$conn->rollback();fail(409,'Die Runde hat bereits begonnen.');}
+            elseif($action==='round_join'){
+                if(local_mode($locked)){$conn->rollback();fail(403,'Gemeinsames Gerät.');}
+                $name=clean_player_name(input('player_name'));if($name===null){$conn->rollback();fail(422,'Gib einen Spielnamen mit bis zu 40 Zeichen ein.');}
+                $member=round_member($locked,writer_key());$players=round_players($conn,$id);
+                if($member!==null)$conn->execute_query('UPDATE round_players SET name=? WHERE story_id=? AND writer=?',[$name,$id,writer_key()]);
+                elseif(count($players)<(int)$locked['round_slots'])$conn->execute_query('INSERT INTO round_players(story_id,seat,writer,name) VALUES (?,?,?,?)',[$id,count($players)+1,writer_key(),$name]);
+                else{$conn->rollback();fail(409,'Die Runde ist voll.');}
+            }else{
+                if(!authorized($locked,'admin')){$conn->rollback();fail(403,'Nur die Verwaltung startet die Runde.');}
+                if(local_mode($locked)){
+                    for($i=1;$i<=(int)$locked['round_slots'];$i++){
+                        $name=clean_player_name(input('player_'.$i)?:'Person '.$i);if($name===null){$conn->rollback();fail(422,'Prüfe die Spielnamen.');}
+                        $conn->execute_query('INSERT INTO round_players(story_id,seat,writer,name) VALUES (?,?,?,?) ON DUPLICATE KEY UPDATE name=VALUES(name)',[$id,$i,local_seat_writer($locked,$i),$name]);
+                    }
+                    $conn->execute_query('UPDATE stories SET round_started=1,local_device=? WHERE id=?',[writer_key(),$id]);
+                }else{
+                    $players=round_players($conn,$id);if(count($players)<2||count($players)!==(int)$locked['round_slots']){$conn->rollback();fail(409,'Warte auf alle eingeladenen Personen.');}
+                    $conn->execute_query('UPDATE stories SET round_started=1 WHERE id=?',[$id]);
+                }
+            }$conn->commit();
+        }catch(Throwable $e){$conn->rollback();throw $e;}redirect(story_url($id));
+    } elseif ($action === 'author_guess') {
+        if(!story_revealed($story)||!can_write($story)||!quick_round($story))fail(403,'Ratespiel nicht verfügbar.');
+        $sentence=filter_var(input('sentence_id'),FILTER_VALIDATE_INT,['options'=>['min_range'=>1]]);
+        $row=$conn->execute_query('SELECT a.writer,p.name FROM sentence_authors a JOIN round_players p ON p.story_id=a.story_id AND p.writer=a.writer WHERE a.story_id=? AND a.sentence_id=?',[$id,$sentence?:0])->fetch_assoc();if(!$row)fail(404,'Satz nicht verfügbar.');
+        header('Content-Type: application/json; charset=UTF-8');echo json_encode(['correct'=>hash_equals(round_guess_token($id,$row['writer']),input('guess')),'name'=>$row['name']],JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE);exit;
+    } elseif ($action === 'mission_share' || $action === 'mission_guess') {
+        if(!story_revealed($story)||game_mode($story)!=='secret'||!can_write($story))fail(403,'Mission nicht verfügbar.');
+        if($action==='mission_share'){$writer=round_mission_owner($conn,$story);if($writer===null)fail(403,'Nur eigene Missionen teilen.');$conn->execute_query('INSERT IGNORE INTO mission_challenges(story_id,writer) VALUES (?,?)',[$id,$writer]);redirect(story_url($id),'Deine Mission ist zum Erraten freigegeben.');}
+        $challenge=null;foreach($conn->execute_query('SELECT writer FROM mission_challenges WHERE story_id=?',[$id]) as $r)if(hash_equals(round_guess_token($id,$r['writer']),input('challenge')))$challenge=$r['writer'];
+        if($challenge===null)fail(404,'Mission nicht verfügbar.');
+        if(!in_array(input('guess'),mission_choices($story,$challenge),true))fail(422,'Wähle eine Mission.');
+        $answer=game_secret_motif($story,$challenge);header('Content-Type: application/json; charset=UTF-8');echo json_encode(['correct'=>input('guess')===$answer,'answer'=>$answer],JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE);exit;
     } elseif ($action === 'ready') {
         if (!local_mode($story) || !can_write($story)) fail(403,'Zugang erforderlich.');
         $conn->begin_transaction();
@@ -230,7 +273,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $version = filter_var(input('version'), FILTER_VALIDATE_INT, ['options'=>['min_range'=>0]]);
         if (count($normalized) !== $size || in_array(null,$normalized,true) || $version === false) {
             http_response_code(422);
-            $error = 'Schreibe in jedes Feld einen Satz mit abschließendem Punkt (je maximal 300 Zeichen).';
+            $error = 'Schreibe die vereinbarte Anzahl vollständiger Sätze mit Punkt, Frage- oder Ausrufezeichen (je maximal 300 Zeichen).';
         } else {
             $conn->begin_transaction();
             try {
@@ -243,7 +286,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $error = 'Die Spielregeln haben sich geändert. Prüfe deinen Zug erneut.';
                 } elseif (local_mode($locked) && !local_ready($locked,$current)) {
                     $error = 'Bestätige zuerst die Geräteübergabe.';
-                } elseif (!local_mode($locked) && $locked['last_writer'] === writer_key()) {
+                } elseif (!local_mode($locked) && !round_can_take_turn($locked)) {
                     $error = 'Jetzt ist eine andere Person an der Reihe.';
                 } elseif ($version !== $current) {
                     $error = 'Inzwischen hat jemand weitergeschrieben. Dein Entwurf ist erhalten. Lies den neuen letzten Satz und passe deinen Beitrag bei Bedarf an.';
@@ -262,23 +305,24 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         redirect(story_url($id), 'Die Geschichte ist abgeschlossen.');
                     }
                     $complete = $finish || ($max !== null && $count + $size >= (int)$max);
-                    $decision=game_mode($locked)==='decision'&&!$complete;
+                    $decision=decision_needs_options($conn,$locked)&&!$complete;
                     $options=$decision?decision_options(input('decision_a'),input('decision_b')):null;
                     if($decision&&$options===null){$conn->rollback();fail(422,'Gib zwei unterschiedliche Handlungsrichtungen ein.');}
+                    $writer=contribution_writer($locked);
                     foreach (game_insert_order($locked,$normalized) as $value) {
                         $conn->execute_query('INSERT INTO sentences (story_id,sentence) VALUES (?,?)', [$id,$value]);
+                        if(quick_round($locked))$conn->execute_query('INSERT INTO sentence_authors(sentence_id,story_id,writer) VALUES (?,?,?)',[(int)$conn->insert_id,$id,$writer]);
                     }
-                    $writer=contribution_writer($locked);
                     $conn->execute_query('INSERT IGNORE INTO story_writers (story_id,writer) VALUES (?,?)', [$id,$writer]);
-                    $next=local_mode($locked) ? ((int)$locked['local_next'] % (int)$locked['local_count'])+1 : 1;
-                    $conn->execute_query('UPDATE stories SET last_writer=?, status=?, local_next=?,title_pending=? WHERE id=?', [$writer,$complete?'completed':'ongoing',$next,$complete?title_round_needed($conn,$id):0,$id]);
+                    $next=quick_round($locked)?((int)$locked['local_next']%(int)$locked['round_slots'])+1:(local_mode($locked) ? ((int)$locked['local_next'] % (int)$locked['local_count'])+1 : 1);
+                    $conn->execute_query('UPDATE stories SET last_writer=?, status=?, local_next=?,title_pending=?,turn_count=turn_count+1 WHERE id=?', [$writer,$complete?'completed':'ongoing',$next,$complete?title_round_needed($conn,$id):0,$id]);
                     if(game_mode($locked)==='decision'){
                         $conn->execute_query('UPDATE stories SET decision_pending=?,decision_a=?,decision_b=?,decision_choice=NULL WHERE id=?',[(int)$decision,$options[0]??null,$options[1]??null,$id]);
                     }
                     $conn->commit();
                     unset($_SESSION['local_ready'][$id]);
                     // Cover lookup is independent of writing and title submission.
-                    redirect(story_url($id), $complete ? 'Dein Zug ist gespeichert. Jetzt beginnt die verdeckte Titelrunde.' : 'Dein Zug ist gespeichert. Jetzt schreibt eine andere Person weiter.');
+                    redirect(story_url($id), $complete ? 'Eure Geschichte ist fertig!' : 'Dein Zug ist gespeichert. Jetzt schreibt eine andere Person weiter.');
                 }
             } catch (Throwable $e) {
                 $conn->rollback();

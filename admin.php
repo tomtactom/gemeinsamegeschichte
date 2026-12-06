@@ -49,6 +49,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $conn->commit();
         }catch(Throwable $e){$conn->rollback();throw $e;}
         redirect(story_url($id,true),$action==='resolve_decision'?'Entscheidung abgeschlossen.':'Titelrunde vorzeitig aufgelöst.');
+    } elseif ($action === 'restart_round') {
+        if(!authorized($story,'admin')||!story_revealed($story)||!quick_round($story))fail(403,'Neue Runde nicht verfügbar.');
+        rate_limit($conn,'create',10);$admin=bin2hex(random_bytes(16));
+        $new=round_create($conn,['title'=>random_story_title(),'participant'=>'','private'=>true,'size'=>(int)$story['sentences_per_turn'],'finish'=>(bool)$story['participant_finish'],'pixabay'=>false,'mode'=>$story['play_mode'],'slots'=>(int)$story['round_slots'],'game'=>game_mode($story),'max'=>$story['max_sentences'],'every'=>(int)$story['decision_every'],'deck'=>$story['prompt_deck'],'titles'=>(bool)$story['title_round_enabled'],'name'=>'Person 1'],$admin,true,round_players($conn,$id));
+        redirect(story_url($new),'Neue Runde erstellt. Teile bei mehreren Geräten den neuen Link.');
     } elseif ($action === 'update') {
         if (!authorized($story, 'admin')) {
             fail(403, 'Admin-Anmeldung erforderlich.');

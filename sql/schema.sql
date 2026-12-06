@@ -12,6 +12,12 @@ CREATE TABLE IF NOT EXISTS stories (
     play_mode ENUM('remote','local') NOT NULL DEFAULT 'remote',
     game_mode VARCHAR(24) NOT NULL DEFAULT 'classic',
     game_seed CHAR(64) CHARACTER SET ascii COLLATE ascii_bin NULL,
+    round_slots TINYINT UNSIGNED NOT NULL DEFAULT 0,
+    round_started BOOLEAN NOT NULL DEFAULT TRUE,
+    turn_count INT UNSIGNED NOT NULL DEFAULT 0,
+    decision_every TINYINT UNSIGNED NOT NULL DEFAULT 1,
+    prompt_deck VARCHAR(16) NOT NULL DEFAULT 'mixed',
+    title_round_enabled BOOLEAN NOT NULL DEFAULT TRUE,
     decision_quorum TINYINT UNSIGNED NOT NULL DEFAULT 2,
     decision_pending BOOLEAN NOT NULL DEFAULT FALSE,
     decision_a VARCHAR(300) NULL,
@@ -99,4 +105,16 @@ CREATE TABLE IF NOT EXISTS title_votes (
     candidate CHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
     PRIMARY KEY(story_id,voter),
     FOREIGN KEY(story_id) REFERENCES stories(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS round_players (
+ story_id INT NOT NULL, seat TINYINT UNSIGNED NOT NULL, writer CHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL, name VARCHAR(40) NOT NULL,
+ PRIMARY KEY(story_id,seat), UNIQUE KEY round_writer(story_id,writer), FOREIGN KEY(story_id) REFERENCES stories(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+CREATE TABLE IF NOT EXISTS sentence_authors (
+ sentence_id INT PRIMARY KEY, story_id INT NOT NULL, writer CHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+ INDEX story_author(story_id,writer), FOREIGN KEY(sentence_id) REFERENCES sentences(id) ON DELETE CASCADE, FOREIGN KEY(story_id) REFERENCES stories(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+CREATE TABLE IF NOT EXISTS mission_challenges (
+ story_id INT NOT NULL, writer CHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL, PRIMARY KEY(story_id,writer), FOREIGN KEY(story_id) REFERENCES stories(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

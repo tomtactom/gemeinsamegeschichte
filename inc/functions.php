@@ -159,7 +159,7 @@ function contribution_count(mysqli $db, int $id): int {
 
 function status_label(string $status): string {
     return match ($status) {
-        'ongoing' => 'Laufend', 'decision'=>'Entscheidungsrunde', 'titles' => 'Titelrunde', 'completed' => 'Abgeschlossen', 'locked' => 'Gesperrt', default => 'Unbekannt',
+        'ongoing' => 'Laufend', 'lobby'=>'Wartet auf Mitspielende', 'decision'=>'Entscheidungsrunde', 'titles' => 'Titelrunde', 'completed' => 'Abgeschlossen', 'locked' => 'Gesperrt', default => 'Unbekannt',
     };
 }
 
@@ -360,9 +360,9 @@ function turn_sentence(string $text): ?string {
     if ($outside === null || preg_match('/[„“”»«"‚‘]/u', $outside)) {
         return null;
     }
-    if (!preg_match('/^(.+)\.$/u', $outside, $match)) {
+    if (!preg_match('/^(.+?)(?:[.!?]+|…)$/u', $outside, $match)) {
         // Standalone quoted statements ending in a period, e.g. „Hallo.“
-        return $outside === 'Q' && preg_match('/\.[“”«»"‘]$/u', $text) ? $text : null;
+        return $outside === 'Q' && preg_match('/[.!?…][“”«»"‘]$/u', $text) ? $text : null;
     }
     $body = preg_replace('/(?<=\d)\.(?=\d)|\b(?:Dr|Prof|bzw|ca|usw|z|B|d|h|u|a)\.(?=\s|$)/u', '', $match[1]);
     return $body !== null && !preg_match('/[.!?…]/u', $body) ? $text : null;
@@ -460,7 +460,7 @@ function turn_state(array $story): array {
     $write = $read && can_write($story);
     $local = local_mode($story);
     $ready = !$local || ($write && local_ready($story,(int)($story['last_id'] ?? 0)));
-    $waiting = $write && !$local && $story['last_writer'] === writer_key();
+    $waiting = $write && !$local && !round_can_take_turn($story);
     return [
         'read' => $read,
         'title' => $read ? $story['title'] : null,
@@ -547,6 +547,7 @@ function contribution_writer(array $story): string {
 
 function story_phase(array $story): string {
     if($story['status']==='completed' && !empty($story['title_pending']))return 'titles';
+    if($story['status']==='ongoing' && empty($story['round_started']) && quick_round($story))return 'lobby';
     if($story['status']==='ongoing' && !empty($story['decision_pending']))return 'decision';
     return $story['status'];
 }
@@ -563,6 +564,7 @@ function pending_local_title(mysqli $db,array $story): ?int {
     return null;
 }
 function title_round_needed(mysqli $db,int $id): int {
+    if(!(bool)(find_story($db,$id)['title_round_enabled']??true))return 0;
     [$total,$submitted]=title_round_counts($db,$id);
     return (int)($submitted<$total);
 }
@@ -873,3 +875,5 @@ function eleven_check_status(): ?array {
 
 require_once __DIR__.'/game_modes.php';
 require_once __DIR__.'/exports.php';
+
+require_once __DIR__.'/rounds.php';

@@ -3,10 +3,10 @@ declare(strict_types=1);
 function game_modes():array {
     return [
         'classic'=>['Stille Post','Nur der letzte Satz bleibt sichtbar.','✉'],
-        'decision'=>['Entscheidungsgeschichte','Nach jedem nicht abschließenden Zug wählt ihr zwischen zwei möglichen Handlungsrichtungen.','⑂'],
+        'decision'=>['Entscheidungsgeschichte','An ausgewählten Wendepunkten entscheidet ihr gemeinsam.','⑂'],
         'reverse'=>['Rückwärtsgeschichte','Beginnt am Ende und schreibt jeweils die Vorgeschichte. Das Finale erscheint chronologisch.','↶'],
-        'dice'=>['Story Dice','Drei Impulse, freie Wahl: Greife auf, was zu deiner Idee passt.','⚄'],
-        'secret'=>['Das geheime Motiv','Jede Person erhält ein persönliches, geheimes erzählerisches Ziel.','◈'],
+        'dice'=>['Story Dice','Würfelbegriffe, absurde Situationen oder Gefühle bringen neue Ideen.','⚄'],
+        'secret'=>['Geheime Missionen','Verstecke einen ungewöhnlichen Auftrag in der Handlung. Erratet ihn am Ende.','◈'],
         'emotion'=>['Emotionsroulette','Eine wechselnde emotionale Stimmung inspiriert jeden Zug.','♡'],
     ];
 }
@@ -26,6 +26,7 @@ function game_prompt(array $story,array $state):?array {
     if($seed==='')return null;
     $scope=(string)($state['version']??0).':'.contribution_writer($story);
     if($mode==='dice'){
+        if(quick_round($story))return dice_prompt($story,$seed,$scope);
         return ['label'=>'Deine Story Dice','items'=>[
             game_pick($seed,$scope.':object',['Schlüssel','Uhr','Spiegel','Feder','Kompass','Brief','Maske','Koffer','Kerze','Muschel','Karte','Glas','Ring','Buch','Schirm','Kamera']),
             game_pick($seed,$scope.':place',['Wald','Bahnhof','Dach','Insel','Bibliothek','Keller','Mond','Brücke','Markt','Garten','Leuchtturm','Höhle','Zug','Museum','Theater','Wüste']),
@@ -50,7 +51,7 @@ function decision_tally(mysqli $db,int $id,int $version):array {
 function game_vote_target(array $story):int {return local_mode($story)?(int)$story['local_count']:max(2,min(20,(int)($story['decision_quorum']??2)));}
 function decision_voter(mysqli $db,array $story,int $version):?string {
     if(!can_write($story))return null;
-    if(!local_mode($story))return writer_key();
+    if(!local_mode($story))return !quick_round($story)||round_member($story,writer_key())!==null?writer_key():null;
     if(!local_device_matches($story))return null;
     for($i=1;$i<=(int)$story['local_count'];$i++){
         $v=local_seat_writer($story,$i);
@@ -75,6 +76,7 @@ function title_vote_candidates(mysqli $db,int $id):array {
 
 function decision_needs_options(mysqli $db,array $story):bool{
     if(game_mode($story)!=='decision'||story_phase($story)!=='ongoing')return false;
+    if(((int)($story['turn_count']??0)+1)%max(1,(int)($story['decision_every']??1))!==0)return false;
     return $story['max_sentences']===null||contribution_count($db,(int)$story['id'])+(int)$story['sentences_per_turn']<(int)$story['max_sentences'];
 }
 function local_voter_seat(array $story,string $voter):int{
@@ -82,4 +84,17 @@ function local_voter_seat(array $story,string $voter):int{
     return 0;
 }
 
-function game_secret_motif(array $story,string $writer):string{return game_pick((string)$story['game_seed'],'secret:'.$writer,['Ein scheinbar unwichtiges Detail gewinnt Bedeutung.','Eine Figur sucht Zugehörigkeit.','Etwas Verlorenes taucht unerwartet wieder auf.','Eine Figur schützt ein Geheimnis.','Zwei Gegensätze finden eine Verbindung.','Eine Figur entdeckt einen neuen Handlungsspielraum.','Ein ungewöhnliches Objekt verbindet Ereignisse.','Eine unerwartete Begegnung verändert die Geschichte.','Eine Figur findet Mut, etwas auszusprechen.','Ein Missverständnis eröffnet eine neue Möglichkeit.','Eine Erinnerung beeinflusst eine Entscheidung.','Ein Versprechen verbindet zwei Figuren.']);}
+function game_secret_motif(array $story,string $writer):string{return game_pick((string)$story['game_seed'],'secret:'.$writer,mission_deck($story));}
+function mission_deck(array $story):array{
+ if(!quick_round($story))return ['Ein scheinbar unwichtiges Detail gewinnt Bedeutung.','Eine Figur sucht Zugehörigkeit.','Etwas Verlorenes taucht unerwartet wieder auf.','Eine Figur schützt ein Geheimnis.','Zwei Gegensätze finden eine Verbindung.','Eine Figur entdeckt einen neuen Handlungsspielraum.','Ein ungewöhnliches Objekt verbindet Ereignisse.','Eine unerwartete Begegnung verändert die Geschichte.','Eine Figur findet Mut, etwas auszusprechen.','Ein Missverständnis eröffnet eine neue Möglichkeit.','Eine Erinnerung beeinflusst eine Entscheidung.','Ein Versprechen verbindet zwei Figuren.'];
+ return ['Lass einen Gartenzwerg eine wichtige Entscheidung treffen.','Bringe einen gewöhnlichen Gegenstand dazu, alle zu erschrecken.','Lass eine Figur etwas Wichtiges mit Kartoffelsalat verwechseln.','Verstecke eine Nachricht in einer Einkaufsquittung.','Lass eine Figur auf absurde Weise berühmt werden.','Sorge dafür, dass ein Tier einen Beruf ausübt.','Lass einen Gegenstand an einem völlig falschen Ort auftauchen.','Eine Figur behauptet, den Mond gekauft zu haben.','Lass jemanden ein unsinniges Gesetz erfinden.','Bringe eine überraschend hilfreiche Person in die Geschichte.','Lass einen belanglosen Satz später wichtig werden.','Lass eine Figur mit einem Haushaltsgerät verhandeln.','Bringe eine falsche Einladung ins Spiel.','Lass eine winzige Panne gewaltige Folgen haben.','Verwandle ein peinliches Missverständnis in einen Erfolg.','Lass eine Figur ausgerechnet das Falsche feiern.'];
+}
+
+function dice_prompt(array $s,string $seed,string $scope):array{
+ $o=['Toaster','Gartenzwerg','Kartoffelsalat','Rolltreppe','Kassenbon','Klopapier','Schlüssel','Uhr','Spiegel','Feder','Kompass','Brief','Maske','Koffer','Kerze','Muschel','Karte','Glas','Ring','Buch','Schirm','Kamera','Regenschirm','Kaktus','Socken','Tupperdose','Staubsauger','Gummiente','Käsebrot','Fernbedienung','Wackelpudding','Einkaufswagen','Türklingel','Fahrradhelm','Büroklammer','Wasserkocher'];
+ $p=['Supermarkt','Friedhof','Familienfeier','Waschsalon','Bürgeramt','Wald','Bahnhof','Dach','Insel','Bibliothek','Keller','Mond','Brücke','Markt','Garten','Leuchtturm','Höhle','Zug','Museum','Theater','Wüste','Wartezimmer','Fahrstuhl','Kantine','Schwimmbad','Campingplatz','Kiosk','Küchentisch','Parkhaus','Bushaltestelle'];
+ $e=['WLAN-Ausfall','Steuererklärung','Falscher Anruf','Ungewollter Ruhm','Verwechslung','Begegnung','Verwandlung','Fund','Reise','Geheimnis','Versprechen','Sturm','Rätsel','Abschied','Rückkehr','Überraschung','Flucht','Einladung','Entdeckung','Wunder','Ein Streik','Eine spontane Hochzeit','Eine absurde Durchsage','Ein falsches Paket','Eine ungewöhnliche Wette','Eine Panne','Ein unerwarteter Besuch','Ein Missverständnis'];
+ $feel=['Neugier','Freude','Sehnsucht','Trauer','Wut','Erleichterung','Staunen','Angst','Zuneigung','Scham','Hoffnung','Überraschung','Ekel','Dankbarkeit','Nostalgie','Geborgenheit','Enttäuschung','Stolz','Mitgefühl','Unruhe'];$deck=$s['prompt_deck']??'mixed';
+ $items=match($deck){'emotion'=>[game_pick($seed,$scope.':emotion',$feel)],'absurd'=>[game_pick($seed,$scope.':object',array_slice($o,0,6)),game_pick($seed,$scope.':place',array_slice($p,0,5)),game_pick($seed,$scope.':event',array_slice($e,0,5))],'objects'=>[game_pick($seed,$scope.':object',$o),game_pick($seed,$scope.':place',$p),game_pick($seed,$scope.':event',$e)],default=>[game_pick($seed,$scope.':object',$o),game_pick($seed,$scope.':place',$p),game_pick($seed,$scope.':emotion',$feel)]};
+ return ['label'=>$deck==='emotion'?'Dein Gefühl':'Deine Würfelbegriffe','items'=>$items,'hint'=>'Nimm einen Impuls, mehrere oder keinen. Schreib, was dir einfällt.'];
+}
