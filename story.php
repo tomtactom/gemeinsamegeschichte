@@ -7,6 +7,10 @@ accept_story_link($story);
 $error = '';
 $size = (int)$story['sentences_per_turn'];
 $drafts = []; $finish = false;
+if ($_SERVER['REQUEST_METHOD']==='GET' && ($_GET['view']??'')==='finale_state') {
+    if(!round_finale_access($story))fail(403,'Gemeinsames Finale nicht verfügbar.');
+    header('Content-Type: application/json; charset=UTF-8');echo json_encode(round_finale_state($story),JSON_THROW_ON_ERROR);exit;
+}
 if ($_SERVER['REQUEST_METHOD'] === 'GET' && ($_GET['view'] ?? '') === 'state') {
     if (!can_read($story)) {
         fail(403, 'Anmeldung erforderlich.');
@@ -108,6 +112,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         unset($_SESSION['grants']['participation'][$id],$_SESSION['local_ready'][$id]);
         session_regenerate_id(true);
         redirect(story_url($id));
+    } elseif ($action==='finale_move') {
+        $revision=filter_var(input('revision'),FILTER_VALIDATE_INT,['options'=>['min_range'=>0]]);
+        if($revision===false)fail(422,'Ungültige Ansichtsrevision.');
+        $result=round_finale_move($conn,$id,input('move'),$revision);
+        header('Content-Type: application/json; charset=UTF-8');echo json_encode($result,JSON_THROW_ON_ERROR);exit;
+    } elseif ($action==='join_rematch') {
+        if(!round_finale_access($story)||empty($story['next_round_id']))fail(403,'Neue Runde nicht verfügbar.');
+        $new=find_story($conn,(int)$story['next_round_id']);
+        if(!quick_round($new)||local_mode($new)||round_member($new,writer_key())===null)fail(403,'Kein Platz in der neuen Runde.');
+        if($new['is_private']&&no_participation_password($new))$_SESSION['open_story'][(int)$new['id']]=$new['access_key'];
+        elseif(!can_write($new))fail(403,'Zugang zur neuen Runde erforderlich.');
+        redirect(story_url((int)$new['id']));
     } elseif ($action==='dice_reroll') {
         $diceState=turn_state($story);dice_reroll($story,$diceState);header('Content-Type: application/json; charset=UTF-8');echo json_encode(game_prompt($story,$diceState),JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE);exit;
     } elseif (in_array($action,['round_join','round_start','round_skip'],true)) {
@@ -117,8 +133,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             if(!can_write($locked)||!quick_round($locked)){$conn->rollback();fail(403,'Rundenzugang erforderlich.');}
             if($action==='round_skip'){
                 if(!authorized($locked,'admin')||story_phase($locked)!=='ongoing'||local_mode($locked)){$conn->rollback();fail(403,'Überspringen nicht verfügbar.');}
-                if((string)$locked['local_next']!==input('expected_seat')||(string)$locked['turn_count']!==input('expected_turn')){$conn->rollback();fail(409,'Der aktuelle Zug hat gewechselt.');}
-                $conn->execute_query('UPDATE stories SET local_next=? WHERE id=?',[((int)$locked['local_next']%(int)$locked['round_slots'])+1,$id]);
+                if((string)$locked['local_next']!==input('expected_seat')||(string)$locked['turn_count']!==input('expected_turn')||(string)$locked['round_skip_rev']!==input('expected_skip')){$conn->rollback();fail(409,'Der aktuelle Zug hat gewechselt.');}
+                $conn->execute_query('UPDATE stories SET local_next=?,round_skip_rev=round_skip_rev+1 WHERE id=?',[((int)$locked['local_next']%(int)$locked['round_slots'])+1,$id]);
             }elseif(story_phase($locked)!=='lobby'){$conn->rollback();fail(409,'Die Runde hat bereits begonnen.');}
             elseif($action==='round_join'){
                 if(local_mode($locked)){$conn->rollback();fail(403,'Gemeinsames Gerät.');}
@@ -266,7 +282,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if (!can_write($story)) {
             fail(403, 'Teilnahme-Passwort erforderlich.');
         }
-        rate_limit($conn, 'contribution:' . $id, 30);
+        // A shared Wi-Fi or one physical device is not one player.
+        if(quick_round($story)){
+            rate_limit($conn,'round-contribution:'.$id,500);
+            rate_limit($conn,'round-player:'.$id.':'.contribution_writer($story),40);
+        }else rate_limit($conn, 'contribution:' . $id, 30);
         // Keep the first two field names compatible with existing clients.
         for ($i=1; $i<=20; $i++) {
             $name = $i===1 ? 'sentence' : 'sentence'.$i;
@@ -418,8 +438,19 @@ else: ?>
 <?php elseif (story_revealed($story)): ?>
 <?php [$theme,$themeLabel]=story_theme($full); $finalRows=$readingRows; ?>
 <section class="panel shared-finale" id="shared-finale"><h2>Eure Geschichte ist fertig!</h2><p><?= count($finalRows) ?> Sätze<?= quick_round($story)?' · '.(int)$story['turn_count'].' Schreibzüge':'' ?></p>
-<div class="finale-choices"><button type="button" id="reveal-start" hidden>Gemeinsam aufdecken</button><a class="button secondary" href="#reading-text" id="read-all">Alles lesen</a><a class="button secondary" href="#speech-player"><?= narration_allowed($conn,$story)&&speech_enabled()?'Vorlesen lassen':'Vorlesen · Einstellungen' ?></a></div>
+<div class="finale-choices"><button type="button" id="reveal-start" hidden><?= round_finale_access($story)?'Für mich aufdecken':'Gemeinsam aufdecken' ?></button><a class="button secondary" href="#reading-text" id="read-all">Alles lesen</a><a class="button secondary" href="#speech-player"><?= narration_allowed($conn,$story)&&speech_enabled()?'Vorlesen lassen':'Vorlesen · Einstellungen' ?></a></div>
 <div id="reveal-stage" hidden aria-live="polite"><p id="reveal-counter" class="hint"></p><p id="reveal-text"></p><button type="button" id="reveal-next">Nächster Satz →</button><button type="button" id="reveal-back" class="secondary">Zurück</button><button type="button" id="reveal-close" class="secondary">Beenden</button></div>
+<?php if(round_finale_access($story)): $sync=round_finale_state($story); ?>
+<section id="online-finale" class="online-finale" data-url="<?= escape(story_url($id)) ?>" data-state-url="<?= escape(story_url($id).'&view=finale_state') ?>" data-host="<?= $sync['host']?'1':'0' ?>" data-revision="<?= $sync['revision'] ?>">
+<?php csrf_field(); ?>
+<h3>Zusammen auf mehreren Geräten lesen</h3><p class="hint">Die Spielleitung blättert weiter. Wer mitliest, sieht denselben Satz. Du kannst jederzeit wieder selbst lesen.</p>
+<button type="button" id="sync-join" class="secondary" hidden><?= $sync['host']?'Gemeinsames Lesen starten':'Live mitlesen' ?></button>
+<div id="sync-stage" hidden><p id="sync-counter" class="hint" role="status"></p><p id="sync-text" class="sync-text" aria-live="polite"></p>
+<?php if($sync['host']): ?><div class="sync-controls"><button type="button" data-sync-move="back" class="secondary">Zurück</button><button type="button" data-sync-move="next">Nächster Satz →</button><button type="button" data-sync-move="end" class="secondary">Gemeinsam beenden</button></div><?php endif; ?>
+<button type="button" id="sync-leave" class="secondary">Selbst weiterlesen</button></div><p id="sync-message" class="hint" role="status"></p>
+<form method="post" id="rematch-join" action="<?= escape(story_url($id)) ?>" <?= $sync['rematch']?'':'hidden' ?>><?php csrf_field(); ?><button type="submit" name="action" value="join_rematch">Zur neuen Runde →</button></form>
+</section>
+<?php endif; ?>
 <template id="reveal-sentences"><?php foreach($finalRows as $r): ?><span><?= escape($r['sentence']) ?></span><?php endforeach; ?></template></section>
 <?php if(quick_round($story)&&$write&&(local_mode($story)?local_device_matches($story):round_member($story,writer_key())!==null)): $guessRows=$conn->execute_query('SELECT s.id,s.sentence FROM sentences s JOIN sentence_authors a ON a.sentence_id=s.id AND a.story_id=s.story_id WHERE s.story_id=? ORDER BY s.id LIMIT 40',[$id])->fetch_all(MYSQLI_ASSOC);$guessOptions=round_players($conn,$id);if(count($guessOptions)>1&&$guessRows): ?>
 <details class="panel party-guess"><summary>Wer hat das geschrieben?</summary><p>Erratet gemeinsam, von wem ein Satz stammt.</p><form class="guess-form" method="post" action="<?= escape(story_url($id)) ?>"><?php csrf_field(); ?><input type="hidden" name="action" value="author_guess"><label>Satz auswählen<select name="sentence_id"><?php foreach($guessRows as $r): ?><option value="<?= (int)$r['id'] ?>"><?= escape($r['sentence']) ?></option><?php endforeach; ?></select></label><label>Wer war es?<select name="guess"><?php foreach($guessOptions as $g): ?><option value="<?= escape(round_guess_token($id,$g['writer'])) ?>"><?= escape($g['name']) ?></option><?php endforeach; ?></select></label><button type="submit">Auflösen</button><p role="status" class="guess-result"></p></form></details>
@@ -544,7 +575,7 @@ else: ?>
 <button type="submit">Mitmachen →</button>
 </form>
 <?php endif; ?>
-<div class="studio-endbar"><?php if($read&&quick_round($story)&&authorized($story,'admin')): ?><?php if(story_revealed($story)): ?><form method="post" action="<?= escape(story_url($id,true)) ?>"><?php csrf_field(); ?><button name="action" value="restart_round" type="submit">Noch eine Runde!</button></form><?php elseif(story_phase($story)==='ongoing'&&!local_mode($story)): ?><form method="post" action="<?= escape(story_url($id)) ?>"><?php csrf_field(); ?><input type="hidden" name="expected_seat" id="skip-seat" value="<?= (int)$story['local_next'] ?>"><input type="hidden" name="expected_turn" id="skip-turn" value="<?= (int)$story['turn_count'] ?>"><button name="action" value="round_skip" type="submit" class="secondary" data-confirm="Aktuellen Platz überspringen?">Zug überspringen</button></form><?php endif;endif; ?>
+<div class="studio-endbar"><?php if($read&&quick_round($story)&&authorized($story,'admin')): ?><?php if(story_revealed($story)&&empty($story['next_round_id'])): ?><form method="post" action="<?= escape(story_url($id,true)) ?>"><?php csrf_field(); ?><button name="action" value="restart_round" type="submit">Noch eine Runde!</button></form><?php elseif(story_revealed($story)&&!empty($story['next_round_id'])&&local_mode($story)): ?><a class="button" href="<?= escape(story_url((int)$story['next_round_id'])) ?>">Zur neuen Runde →</a><?php elseif(story_phase($story)==='ongoing'&&!local_mode($story)): ?><form method="post" action="<?= escape(story_url($id)) ?>"><?php csrf_field(); ?><input type="hidden" name="expected_seat" id="skip-seat" value="<?= (int)$story['local_next'] ?>"><input type="hidden" name="expected_turn" id="skip-turn" value="<?= (int)$story['turn_count'] ?>"><input type="hidden" name="expected_skip" id="skip-revision" value="<?= (int)$story['round_skip_rev'] ?>"><button name="action" value="round_skip" type="submit" class="secondary" data-confirm="Aktuellen Platz überspringen?">Zug überspringen</button></form><?php endif;endif; ?>
 <?php if (authorized($story, 'participation')): ?>
 <form method="post" action="<?= escape(story_url($id)) ?>"><?php csrf_field(); ?><button class="studio-quiet" name="action" value="logout" type="submit">Teilnahme abmelden</button></form>
 <?php endif; ?>

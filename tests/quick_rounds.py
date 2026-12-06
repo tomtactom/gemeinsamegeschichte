@@ -59,9 +59,24 @@ guess=re.search(r'<select name="guess"><option value="([^"]+)"',p).group(1)
 result=json.loads(post(a,path,p,action='author_guess',sentence_id=sentence,guess=guess)[0])
 assert result=={'correct':True,'name':'Mika'}
 raw(browser(),path+'&view=epub',expected=403)
+def finale(client):return json.loads(get(client,path+'&view=finale_state'))
+assert finale(a)['position']==-1 and finale(b)['host']==False
+post(b,path,get(b,path),403,action='finale_move',move='start',revision='0')
+assert json.loads(post(a,path,p,action='finale_move',move='start',revision='0')[0])['position']==0
+assert finale(b)['position']==0
+post(a,path,p,409,action='finale_move',move='next',revision='0')
+assert json.loads(post(a,path,p,action='finale_move',move='next',revision='1')[0])['position']==1
+assert finale(c)['position']==1
+post(a,path,p,action='finale_move',move='end',revision='2')
+assert finale(b)['position']==-1
+raw(browser(),path+'&view=finale_state',expected=403)
 admin=path.replace('story.php','admin.php');newp,newurl=post(a,admin,get(a,admin),action='restart_round')
 newpath=newurl.split('/')[-1];assert newpath!=path and state(a,newpath)['round']['players']==state(a,path)['round']['players']
 assert state(a,newpath)['status']=='lobby'
+assert finale(b)['rematch']==True
+_,again=post(a,admin,get(a,admin),action='restart_round');assert again.split('/')[-1]==newpath
+_,joined=post(b,path,get(b,path),action='join_rematch');assert joined.split('/')[-1]==newpath
+assert state(b,newpath)['round']['players'][1]['name']=='Alex'
 print('Quick private lobby, ordered turns, sparse decision, final author guess and restart passed')
 a,path,p=create('secret',local=True,slots=2,rounds=1)
 post(a,path,p,action='round_start',player_1='Nora',player_2='Kim')

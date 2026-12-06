@@ -20,7 +20,7 @@ function round_name(array $s,int $seat):string{
 function clean_player_name(string $v):?string{$v=trim(preg_replace('/\s+/u',' ',$v)??'');return $v!==''&&mb_strlen($v)<=40&&!preg_match('/[\p{C}]/u',$v)?$v:null;}
 function round_info(mysqli $db,array $s):?array{
  if(!quick_round($s)||!can_write($s))return null;
- return ['players'=>array_map(fn($p)=>['seat'=>(int)$p['seat'],'name'=>$p['name']],round_players($db,(int)$s['id'])),'next'=>(int)$s['local_next'],'slots'=>(int)$s['round_slots'],'turns'=>(int)$s['turn_count'],'goal'=>$s['max_sentences']===null?null:(int)ceil((int)$s['max_sentences']/(int)$s['sentences_per_turn']),'started'=>(bool)$s['round_started']];
+ return ['players'=>array_map(fn($p)=>['seat'=>(int)$p['seat'],'name'=>$p['name']],round_players($db,(int)$s['id'])),'next'=>(int)$s['local_next'],'slots'=>(int)$s['round_slots'],'turns'=>(int)$s['turn_count'],'goal'=>$s['max_sentences']===null?null:(int)ceil((int)$s['max_sentences']/(int)$s['sentences_per_turn']),'started'=>(bool)$s['round_started'],'skipRevision'=>(int)($s['round_skip_rev']??0)];
 }
 function round_recovery(array $s):?string{if(!authorized($s,'admin'))return null;$id=(int)$s['id'];$secret=$_SESSION['round_recovery'][$id]??null;unset($_SESSION['round_recovery'][$id]);return is_string($secret)?$secret:null;}
 function random_story_title():string{$titles=['Ein ganz normaler Dienstag','Das verschwundene Käsebrot','Als die Oma den Mond kaufte','Der Pinguin im Fahrstuhl','Eine Nachricht aus dem Kühlschrank','Der seltsamste Urlaub der Welt','Das Geheimnis der letzten Straßenbahn','Ein Unfall mit Kartoffelsalat','Der Besuch um Mitternacht','Niemand hatte damit gerechnet'];return $titles[random_int(0,count($titles)-1)];}
@@ -54,4 +54,30 @@ function dice_reroll(array $s,array $state):void{
  if(!quick_round($s)||game_mode($s)!=='dice'||empty($state['canSubmit'])||(string)$state['version']!==input('version'))fail(409,'Dieser Zug hat sich geändert.');
  $count=dice_roll_count($s,$state);if($count>=3)fail(409,'Drei neue Würfe sind bereits genutzt.');
  $_SESSION['dice_rolls'][(int)$s['id']]=['version'=>(int)$state['version'],'writer'=>contribution_writer($s),'count'=>$count+1];
+}
+
+function round_finale_access(array $story):bool{
+ return quick_round($story)&&!local_mode($story)&&story_revealed($story)&&can_write($story)
+  &&(authorized($story,'admin')||round_member($story,writer_key())!==null);
+}
+function round_finale_state(array $story):array{
+ return ['position'=>(int)$story['reveal_position'],'revision'=>(int)$story['reveal_revision'],
+ 'rematch'=>!empty($story['next_round_id']),'host'=>authorized($story,'admin')];
+}
+function round_finale_move(mysqli $db,int $id,string $move,int $revision):array{
+ $db->begin_transaction();
+ try{
+  $story=find_story($db,$id,true);
+  if(!round_finale_access($story)||!authorized($story,'admin')){$db->rollback();fail(403,'Nur die Spielleitung steuert das gemeinsame Aufdecken.');}
+  if((int)$story['reveal_revision']!==$revision){$db->rollback();fail(409,'Die Ansicht hat sich geändert.');}
+  $count=contribution_count($db,$id);$current=(int)$story['reveal_position'];
+  if($count<1||!in_array($move,['start','next','back','end'],true)){$db->rollback();fail(422,'Aktion nicht verfügbar.');}
+  if($move==='start')$position=0;
+  elseif($move==='end')$position=-1;
+  elseif($current<0){$db->rollback();fail(409,'Starte zuerst das gemeinsame Aufdecken.');}
+  elseif($move==='next')$position=min($count-1,$current+1);
+  else $position=max(0,$current-1);
+  $db->execute_query('UPDATE stories SET reveal_position=?,reveal_revision=reveal_revision+1 WHERE id=?',[$position,$id]);
+  $story['reveal_position']=$position;$story['reveal_revision']=$revision+1;$db->commit();return round_finale_state($story);
+ }catch(Throwable $e){$db->rollback();throw $e;}
 }

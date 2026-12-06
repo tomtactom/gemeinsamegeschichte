@@ -37,3 +37,33 @@ window.GGTurnEditor={split(text,valid){
  const end=()=>{stage.hidden=true;showBook(true);start.focus();};start.hidden=!sentences.length;start.addEventListener('click',()=>{i=0;stage.hidden=false;showBook(false);show();next.focus();});next.addEventListener('click',()=>{if(i+1<sentences.length){i++;show();}else end();});back.addEventListener('click',()=>{if(i>0){i--;show();}});close.addEventListener('click',end);document.getElementById('read-all').addEventListener('click',()=>{stage.hidden=true;showBook(true);});document.querySelector('a[href="#speech-player"]')?.addEventListener('click',()=>{stage.hidden=true;showBook(true);});}
  document.querySelectorAll('.guess-form').forEach(form=>{form.addEventListener('change',()=>{form.querySelector('.guess-result').textContent='';});form.addEventListener('submit',async e=>{e.preventDefault();const button=form.querySelector('button'),result=form.querySelector('.guess-result');button.disabled=true;try{const r=await fetch(form.action,{method:'POST',credentials:'same-origin',body:new URLSearchParams(new FormData(form))});if(!r.ok)throw Error('Auflösung nicht verfügbar.');const data=await r.json();result.textContent=(data.correct?'Richtig! ':'Es war: ')+(data.name??data.answer);}catch(e){result.textContent=e.message;}finally{button.disabled=false;}});});
 })();
+
+(()=>{
+ const panel=document.getElementById('online-finale');if(!panel)return;
+ const stage=document.getElementById('sync-stage'),join=document.getElementById('sync-join'),leave=document.getElementById('sync-leave'),counter=document.getElementById('sync-counter'),text=document.getElementById('sync-text'),message=document.getElementById('sync-message'),rematch=document.getElementById('rematch-join'),book=document.getElementById('reading-book'),tools=document.querySelector('.studio-reader-tools'),local=document.getElementById('reveal-stage');
+ const sentences=Array.from(document.getElementById('reveal-sentences').content.querySelectorAll('span'),s=>s.textContent);
+ const host=panel.dataset.host==='1',buttons=Array.from(panel.querySelectorAll('[data-sync-move]'));
+ let joined=false,busy=false,revision=Number(panel.dataset.revision),position=-1,timer,failed=0;
+ const setMessage=value=>{if(message.textContent!==value)message.textContent=value;};
+ const render=state=>{
+  if(state.revision<revision)return;revision=state.revision;position=state.position;rematch.hidden=!state.rematch;
+  join.textContent=host?(position<0?'Gemeinsames Lesen starten':'Gemeinsames Lesen fortsetzen'):'Live mitlesen';
+  if(!joined)return;
+  counter.textContent=position<0?'Warte auf die Spielleitung':(position+1)+' / '+sentences.length;
+  const value=position<0?'Das gemeinsame Lesen beginnt gleich.':sentences[position]||'';
+  if(text.textContent!==value){text.textContent=value;text.classList.remove('reveal-in');void text.offsetWidth;text.classList.add('reveal-in');}
+  buttons.forEach(b=>{b.disabled=busy||position<0||(b.dataset.syncMove==='back'&&position===0)||(b.dataset.syncMove==='next'&&position>=sentences.length-1);});
+ };
+ const stop=()=>{joined=false;stage.hidden=true;join.hidden=false;setMessage('');schedule();};
+ const poll=async()=>{if(busy||document.hidden||!navigator.onLine)return;busy=true;try{const r=await fetch(panel.dataset.stateUrl,{credentials:'same-origin',cache:'no-store',signal:AbortSignal.timeout(8000)});if(r.status===403){clearTimeout(timer);join.disabled=true;setMessage('Gemeinsamer Zugang nicht mehr verfügbar.');return;}if(!r.ok)throw Error();const state=await r.json();failed=0;busy=false;render(state);setMessage('');}catch{failed=Math.min(3,failed+1);setMessage('Verbindung unterbrochen.');}finally{busy=false;}};
+ function schedule(){clearTimeout(timer);if(document.hidden||!navigator.onLine||join.disabled)return;timer=setTimeout(async()=>{await poll();schedule();},failed?Math.min(30000,2000*2**failed):joined?2000:8000);}
+ const move=async action=>{if(busy)return;busy=true;buttons.forEach(b=>b.disabled=true);try{const r=await fetch(panel.dataset.url,{method:'POST',credentials:'same-origin',signal:AbortSignal.timeout(8000),body:new URLSearchParams({action:'finale_move',move:action,revision:String(revision),csrf:panel.querySelector('[name=csrf]').value})});if(!r.ok)throw Error();const state=await r.json();busy=false;render(state);if(action==='end'){stop();book.hidden=false;if(tools)tools.hidden=false;join.focus();}}catch{busy=false;await poll();setMessage('Ansicht aktualisiert. Versuche es erneut.');}finally{busy=false;schedule();}};
+ join.hidden=false;join.addEventListener('click',async()=>{joined=true;stage.hidden=false;join.hidden=true;book.hidden=true;if(tools)tools.hidden=true;if(local)local.hidden=true;await poll();if(host&&position<0)await move('start');leave.focus();schedule();});
+ leave.addEventListener('click',()=>{stop();book.hidden=false;if(tools)tools.hidden=false;join.focus();});
+ buttons.forEach(button=>button.addEventListener('click',()=>move(button.dataset.syncMove)));
+ ['reveal-start','read-all'].forEach(id=>document.getElementById(id)?.addEventListener('click',stop));
+ document.querySelector('a[href="#speech-player"]')?.addEventListener('click',stop);
+ document.addEventListener('visibilitychange',()=>{if(!document.hidden)poll();schedule();});
+ window.addEventListener('online',()=>{poll();schedule();});window.addEventListener('offline',()=>{clearTimeout(timer);setMessage('Verbindung unterbrochen.');});
+ poll();schedule();
+})();
