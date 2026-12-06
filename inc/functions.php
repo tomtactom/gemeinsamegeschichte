@@ -313,6 +313,10 @@ function page_start(string $title,array $seo=[]): void {
 <script src="js/experience.js?v=<?= (int)filemtime(__DIR__.'/../js/experience.js') ?>" defer></script>
 <script src="js/player.js?v=<?= (int)filemtime(__DIR__.'/../js/player.js') ?>" defer></script>
 <script src="js/guide.js?v=<?= (int)filemtime(__DIR__.'/../js/guide.js') ?>" defer></script>
+<?php if(!empty($seo['story_studio'])): ?>
+<link rel="stylesheet" href="css/story-studio.css?v=<?= (int)filemtime(__DIR__.'/../css/story-studio.css') ?>">
+<script src="js/story-studio.js?v=<?= (int)filemtime(__DIR__.'/../js/story-studio.js') ?>" defer></script>
+<?php endif; ?>
 </head>
 <body>
 <a class="skip-link" href="#main">Zum Inhalt</a>

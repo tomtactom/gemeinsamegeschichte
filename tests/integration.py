@@ -284,3 +284,13 @@ assert 'id="speech-speed"' in public_read and 'id="speech-volume"' in public_rea
 assert 'id="speech-audio" preload="none" hidden' in public_read
 assert any(url.endswith("how-to.php") for url in locations)
 print("Guide, FAQ, navigation, custom audio controls and SEO passed")
+
+assert 'id="story-studio" data-scene="writing"' in pending_read
+assert 'class="studio-journey"' in pending_read and 'class="sentence-sheet"' in pending_read
+assert 'id="story-studio" data-scene="finale"' in public_read
+assert 'id="studio-reading-percent"' in public_read and 'class="studio-keepsake-actions"' in public_read
+assert 'css/story-studio.css' in public_read and 'js/story-studio.js' in pending_read
+assert 'css/story-studio.css' not in landing
+assert 'id="story-studio" data-scene="access"' in private_page
+assert 'class="studio-journey"' not in private_page and 'id="studio-focus"' not in private_page
+print("Story Studio phase-specific UI, scoped resources and access boundary passed")

@@ -45,9 +45,10 @@ if (live) {
             const ok = validTurnSentence(input.value);
             const feedback = document.getElementById(input.id + '-feedback');
             const count = Array.from(input.value).length;
-            feedback.textContent = count + '/300 Zeichen' + (ok ? ' · Satz fertig' : input.value.trim() ? ' · Ein vollständiger Satz mit Satzzeichen' : '');
-            feedback.dataset.ready = String(ok);
-            input.dataset.ready = String(ok);
+            const feedbackText=count + '/300 Zeichen' + (ok ? ' · Satz fertig' : input.value.trim() ? ' · Ein vollständiger Satz mit Satzzeichen' : '');
+            if(feedback.textContent!==feedbackText)feedback.textContent=feedbackText;
+            if(feedback.dataset.ready!==String(ok))feedback.dataset.ready=String(ok);
+            if(input.dataset.ready!==String(ok))input.dataset.ready=String(ok);
             steps[i].classList.toggle('ready', ok);
             return ok;
         });
@@ -137,11 +138,11 @@ if (live) {
             currentStatus = state.status;
             allowed = state.canSubmit;
             waiting = state.waiting;
-            title.textContent = state.title;
-            last.textContent = state.status === 'completed' ? 'Die Geschichte ist abgeschlossen.' :
-                state.last ?? 'Noch kein Satz. Hier beginnt eure Geschichte.';
+            if(title.textContent!==state.title)title.textContent = state.title;
+            const nextClue=state.status === 'completed' ? 'Die Geschichte ist abgeschlossen.' : state.last ?? 'Noch kein Satz. Hier beginnt eure Geschichte.';
+            if(last.textContent!==nextClue)last.textContent=nextClue;
             status.textContent = ({ongoing:'Laufend', locked:'Pausiert', completed:'Abgeschlossen'})[state.status] ?? '';
-            status.dataset.status = state.status;
+            if(status.dataset.status!==state.status)status.dataset.status = state.status;
             connection.textContent = state.status === 'completed' ? 'Die ganze Geschichte ist jetzt verfügbar. ' : 'Live verbunden. ';
             updateForm();
         } catch {
@@ -333,12 +334,14 @@ if(readingBook&&readingProgress){
         setSize(button.dataset.readingSize);try{localStorage.setItem('gg-reading-size',button.dataset.readingSize);}catch{}
     });});
     readingProgress.hidden=false;
+    if(!document.getElementById('story-studio')){
     let scheduled=false;
     const update=()=>{scheduled=false;const rect=readingBook.getBoundingClientRect();const distance=Math.max(1,rect.height-window.innerHeight*.65);readingProgress.value=Math.max(0,Math.min(100,(window.innerHeight*.25-rect.top)/distance*100));};
     const requestUpdate=()=>{if(!scheduled){scheduled=true;requestAnimationFrame(update);}};
     window.addEventListener('scroll',requestUpdate,{passive:true});window.addEventListener('resize',requestUpdate,{passive:true});
     if('ResizeObserver' in window)new ResizeObserver(requestUpdate).observe(readingBook);
     update();
+    }
 }
 const chapterNav=document.querySelector('.chapter-nav');
 if(chapterNav&&'IntersectionObserver' in window){
