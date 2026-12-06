@@ -248,9 +248,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 } elseif ($version !== $current) {
                     $error = 'Inzwischen hat jemand weitergeschrieben. Dein Entwurf ist erhalten. Lies den neuen letzten Satz und passe deinen Beitrag bei Bedarf an.';
                 }
+                $invalidOptions=$error===''&&!$finish&&decision_needs_options($conn,$locked)&&decision_options(input('decision_a'),input('decision_b'))===null;
+                if($invalidOptions)$error='Gib zwei unterschiedliche Handlungsrichtungen ein. Dein Entwurf bleibt erhalten.';
                 if ($error !== '') {
                     $conn->rollback();
-                    http_response_code(409);
+                    http_response_code($invalidOptions?422:409);
                 } else {
                     $count = contribution_count($conn, $id);
                     $max = $locked['max_sentences'];

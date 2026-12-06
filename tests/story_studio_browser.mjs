@@ -54,7 +54,10 @@ try{
         await page.locator('[data-reading-size="large"]').click();
         assert((await context.cookies()).some(c=>c.name==='gg_reading_v1'&&c.value==='large'));
         await page.reload();assert.equal(await page.locator('#reading-book').getAttribute('data-reading-size'),'large');
-        await page.locator('#cookie-settings').click();await page.locator('#cookie-reject').click();
+        const otherTab=await context.newPage();await otherTab.goto(origin+'/index.php');
+        await otherTab.locator('#cookie-settings').click();await otherTab.locator('#cookie-reject').click();
+        await otherTab.close();await page.bringToFront();
+        await page.evaluate(()=>window.dispatchEvent(new Event('focus')));
         assert(!(await context.cookies()).some(c=>c.name==='gg_reading_v1'||c.name==='gg_speed_v1'));
         assert.equal(await page.locator('#reading-book').getAttribute('data-reading-size'),'normal');
         await page.locator('a[href="#reading-text"]').click();

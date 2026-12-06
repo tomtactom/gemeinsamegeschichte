@@ -50,7 +50,9 @@ print('Reverse order, actual PDF/EPUB ZIP and idempotent title vote passed')
 
 a,path=create('decision',quorum=3);b=browser();third=browser()
 p=get(a,path)
-p=add(a,path,p,sentence='Ein Brief lag dort.',sentence2='Sie sah ihn.',decision_a='Öffnen',decision_b='Verstecken')
+invalid,_=post(a,path,p,expected=422,action='add',version=field(p,'version'),sentence='Ein Brief lag dort.',sentence2='Sie sah ihn.',decision_a='Öffnen',decision_b='Öffnen')
+assert 'Ein Brief lag dort.' in invalid and 'Sie sah ihn.' in invalid and state(a,path)['version']==0
+p=add(a,path,invalid,sentence='Ein Brief lag dort.',sentence2='Sie sah ihn.',decision_a='Öffnen',decision_b='Verstecken')
 assert 'id="decision-round"' in p and state(a,path)['status']=='decision'
 q=get(b,path);v=field(q,'version')
 p=post(a,path,p,action='decision_vote',version=v,choice='2')[0]

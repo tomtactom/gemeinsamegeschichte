@@ -174,7 +174,7 @@ if (live) {
             polling = false;
         }
     }
-    if (isLocal) window.addEventListener('pagehide',()=>{ inputs.forEach(input=>{input.value='';}); last.textContent='';document.getElementById('game-prompt')?.replaceChildren(); });
+    if (isLocal) window.addEventListener('pagehide',()=>{ inputs.forEach(input=>{input.value='';});['decision_a','decision_b'].forEach(name=>{if(form?.elements[name])form.elements[name].value='';});last.textContent='';document.getElementById('game-prompt')?.replaceChildren(); });
     updateForm();
     poll();
     let pollTimer;
