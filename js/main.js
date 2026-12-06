@@ -289,7 +289,15 @@ if(titleRound){
     let checking=false;
     setInterval(async()=>{if(checking||document.hidden)return;checking=true;try{
         const r=await fetch(titleRound.dataset.stateUrl,{cache:'no-store',credentials:'same-origin',signal:AbortSignal.timeout(8000)});
-        if(r.ok&&(await r.json()).status==='completed')location.reload();
+        if(!r.ok)return;
+        const state=await r.json();
+        if(state.status==='completed'){location.reload();return;}
+        const meter=document.getElementById('studio-title-meter'),label=document.getElementById('studio-title-count'),p=state.titleProgress;
+        if(meter&&label&&p&&Number.isInteger(p.total)&&Number.isInteger(p.submitted)&&p.total>=0&&p.submitted>=0&&p.submitted<=p.total){
+            meter.max=Math.max(1,p.total);meter.value=p.submitted;
+            const text=p.submitted+' von '+p.total+' Titeln abgegeben';
+            if(label.textContent!==text)label.textContent=text;
+        }
     }catch{}finally{checking=false;}},3000);
     window.addEventListener('pageshow',e=>{if(e.persisted)location.reload();});
 }

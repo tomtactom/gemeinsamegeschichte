@@ -12,7 +12,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET' && ($_GET['view'] ?? '') === 'state') {
         fail(403, 'Anmeldung erforderlich.');
     }
     header('Content-Type: application/json; charset=UTF-8');
-    echo json_encode(turn_state($story), JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE);
+    $liveState=turn_state($story);
+    if($liveState['status']==='titles'){
+        [$titleTotal,$titleSubmitted]=title_round_counts($conn,$id);
+        $liveState['titleProgress']=['total'=>$titleTotal,'submitted'=>$titleSubmitted];
+    }
+    echo json_encode($liveState, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE);
     exit;
 }
 if (in_array($_SERVER['REQUEST_METHOD'],['GET','HEAD'],true) && ($_GET['view'] ?? '') === 'image') {
@@ -246,7 +251,7 @@ page_start($read ? $story['title'] : 'Private Geschichte',$seo);
 <div class="title-constellation" aria-hidden="true"><span class="constellation-ring"></span><span class="sealed-card sealed-left">✧</span><span class="sealed-card sealed-center">✦</span><span class="sealed-card sealed-right">✧</span></div>
 <p class="eyebrow">Versiegelte Perspektiven</p><h2>Welche Geschichte ist in deinem Kopf entstanden?</h2>
 <p>Gib deiner Vorstellung einen eigenen Titel. Die Geschichte und alle anderen Titel bleiben bis zum Ende dieser Runde verborgen.</p>
-<div class="round-count"><div class="round-meter-label"><p id="studio-title-count"><?= $submitted ?> von <?= $total ?> Titeln abgegeben</p><span aria-hidden="true">✦</span></div><progress id="studio-title-meter" aria-label="Fortschritt der Titelrunde" max="<?= max(1,$total) ?>" value="<?= $submitted ?>"><?= $submitted ?> / <?= $total ?></progress></div>
+<div class="round-count"><div class="round-meter-label"><p id="studio-title-count" aria-live="polite"><?= $submitted ?> von <?= $total ?> Titeln abgegeben</p><span aria-hidden="true">✦</span></div><progress id="studio-title-meter" aria-label="Fortschritt der Titelrunde" max="<?= max(1,$total) ?>" value="<?= $submitted ?>"><?= $submitted ?> / <?= $total ?></progress></div>
 <?php if ($write && local_mode($story) && $story['local_device']===null): ?>
 <form method="post" action="<?= escape(story_url($id)) ?>"><?php csrf_field(); ?><button name="action" value="ready">Gemeinsames Gerät verbinden</button></form>
 <?php elseif ($write && local_device_matches($story) && ($seat=pending_local_title($conn,$story))!==null): ?>
