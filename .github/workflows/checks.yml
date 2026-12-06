@@ -43,6 +43,7 @@ jobs:
           php -v
           find . -name '*.php' -print0 | xargs -0 -n1 php -l
           node --check js/main.js
+          node --check js/rounds.js
           node --check js/pwa.js
           node --check js/experience.js
           node --check js/player.js

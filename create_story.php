@@ -2,13 +2,16 @@
 declare(strict_types=1);
 require_once __DIR__ . '/inc/bootstrap.php';
 $title = '';
-$private = false;
-$size = 2; $finish = false; $pixabay = true;
-$game='classic'; $quorum=2; $mode='remote'; $localCount=2; $noPassword=false;
+$private = true;
+$size = 2; $finish = true; $pixabay = false;
+$game='classic'; $quorum=2; $mode='local'; $localCount=4; $noPassword=true;
+$slots=4;$rounds=2;$deck='mixed';$titles=false;$name='';
 $error = '';
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     rate_limit($conn, 'create', 10);
     $title = trim(input('title'));
+    $quick=input('quick_round')==='1';
+    if($quick&&$title==='')$title=random_story_title();
     $participant = input('participation_password');
     $noPassword = $participant === '';
     $game=input('game_mode')?:'classic';
@@ -20,7 +23,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $size = turn_size(input('sentences_per_turn') ?: '2');
     $finish = input('participant_finish') === '1';
     $pixabay = input('use_pixabay') === '1';
-    if(!isset(game_modes()[$game])||$quorum===null){$error='Wähle eine Spielvariante.';}
+    if($quick){
+        $slots=local_player_count(input('round_slots')?:'4');$rounds=filter_var(input('rounds')?:'2',FILTER_VALIDATE_INT,['options'=>['min_range'=>1,'max_range'=>10]]);$deck=input('prompt_deck')?:'mixed';$titles=input('title_round_enabled')==='1';$name=clean_player_name(input('player_name')?:'Person 1');
+        $generated=$admin==='';if($generated)$admin=bin2hex(random_bytes(16));
+        if($slots===null||$rounds===false||$size===null||$name===null||!in_array($game,['classic','decision','reverse','dice','secret'],true)||!in_array($mode,['local','remote'],true)||!in_array($deck,['mixed','objects','absurd','emotion'],true)||!valid_title($title)||!valid_new_password($admin)||($participant!==''&&!valid_new_password($participant))||$participant===$admin){$error='Prüfe Titel, Personenzahl, Spielregeln und Zugang.';}
+        else{
+          $id=round_create($conn,['title'=>$title,'participant'=>$participant,'private'=>$private,'size'=>$size,'finish'=>$finish,'pixabay'=>$pixabay,'mode'=>$mode,'slots'=>$slots,'game'=>$game,'max'=>$slots*$rounds*$size,'every'=>$slots,'deck'=>$deck,'titles'=>$titles,'name'=>$name],$admin,$generated);
+          redirect(story_url($id),'Deine Runde ist bereit.');
+        }
+    } elseif(!isset(game_modes()[$game])||$quorum===null){$error='Wähle eine Spielvariante.';}
     elseif (!in_array($mode,['local','remote'],true) || $localCount === null) {
         $error = 'Wähle einen Spielmodus und 2 bis 20 Personen.';
     } elseif ($size === null) {
@@ -44,39 +55,26 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 }
 page_start('Neue Geschichte erstellen',['index'=>true,'path'=>'create_story.php','description'=>'Erstelle eine gemeinsame Geschichte für dein Schreibspiel. Wähle den Multiplayer-Modus, die Anzahl der Sätze je Zug und euren Zugang.']);
 ?>
-<div class="page-intro creation-intro"><a class="back-link" href="index.php">← Zur Bibliothek</a><p class="eyebrow">Ein neuer Anfang</p><h1>Wie beginnt eure Geschichte?</h1><p class="lede">Eine Idee genügt. Gestaltet eure eigene Schreibreise.</p><a class="hero-help" href="how-to.php#spielmodi">Noch Fragen zum Spielmodus?</a></div>
+
+<div class="page-intro creation-intro"><a class="back-link" href="index.php">← Zur Übersicht</a><h1>Neue Spielrunde</h1><p class="lede">Ein paar Sätze, viele Überraschungen.</p></div>
 <?php error_notice($error); ?>
-<nav class="chapter-nav" aria-label="Abschnitte des Formulars"><a href="#create-idea">01 Idee</a><a href="#create-mode">02 Modus</a><a href="#create-access">03 Zugang</a><a href="#create-visibility">04 Sichtbarkeit</a><a href="#create-rules">05 Regeln</a></nav>
-<div class="creation-layout"><form method="post" action="create_story.php" class="panel create-form" id="create-story-form">
-<?php csrf_field(); ?>
-<section class="creation-step" id="create-idea"><div class="step-heading"><span class="creation-number">01</span><div><h2>Die Idee</h2><p class="hint">Jede Geschichte beginnt mit einer Idee.</p></div></div>
-<label for="title">Titel</label>
-<input id="title" name="title" required maxlength="255" placeholder="z. B. Der Schlüssel im Regen" value="<?= escape($title) ?>">
-</section><section class="creation-step" id="create-mode"><div class="step-heading"><span class="creation-number">02</span><div><h2>Wie spielt ihr?</h2><p class="hint">Wählt eure gemeinsame Spielumgebung.</p></div></div>
-<fieldset class="game-picker"><legend>Spielvariante</legend><div class="game-mode-grid"><?php foreach(game_modes() as $key=>[$label,$description,$symbol]): ?><label class="choice game-mode-card"><input type="radio" name="game_mode" data-game-label="<?= escape($label) ?>" value="<?= escape($key) ?>" <?= $game===$key?'checked':'' ?>><span><span class="game-symbol" aria-hidden="true"><?= escape($symbol) ?></span><strong><?= escape($label) ?></strong><small><?= escape($description) ?></small></span></label><?php endforeach; ?></div></fieldset><h3>Spielumgebung</h3>
-<div class="visibility-options play-options">
-<label class="choice"><input type="radio" name="play_mode" value="local" <?= $mode==='local'?'checked':'' ?>><span><strong>An einem Gerät</strong><small>Reicht das Gerät nach jedem Zug weiter. Der nächste Satz erscheint erst nach der Übergabe.</small></span></label>
-<label class="choice"><input type="radio" name="play_mode" value="remote" <?= $mode==='remote'?'checked':'' ?>><span><strong>An mehreren Geräten</strong><small>Jede Person öffnet den Einladungslink auf dem eigenen Gerät.</small></span></label>
-</div>
-<div id="decision-quorum-field"><label for="decision-quorum">Stimmen pro Online-Entscheidung</label><input id="decision-quorum" name="decision_quorum" type="number" min="2" max="20" value="<?= escape($quorum??2) ?>"><p class="hint">Bei Erreichen dieser Stimmenzahl beginnt der nächste Zug. Am gemeinsamen Gerät entscheidet die gesamte Runde.</p></div><div id="local-count-field"><label for="local-count">Anzahl der Personen am gemeinsamen Gerät</label><input id="local-count" name="local_count" type="number" min="2" max="20" required value="<?= escape($localCount ?? 2) ?>"><p class="hint">Die Reihenfolge bleibt gleich: Person 1, Person 2 usw.</p></div>
-</section><section class="creation-step" id="create-access"><div class="step-heading"><span class="creation-number">03</span><div><h2>Eure Zugänge</h2><p class="hint">Entscheidet, wer schreiben und verwalten kann.</p></div></div>
-<label for="participation">Teilnahme-Passwort (optional)</label>
-<p class="hint">Leer lassen für einen Zugang ohne Passwort. Bei privaten Geschichten erhältst du dann einen geheimen Einladungslink.</p>
-<input id="participation" name="participation_password" type="password" autocomplete="new-password">
-<label for="admin">Verwaltungs-Passwort</label>
-<p class="hint">Damit kannst du die Geschichte verwalten und abschließen.</p>
-<input id="admin" name="admin_password" type="password" required autocomplete="new-password">
-<p class="hint">Verwende zwei unterschiedliche Passwörter. Für den Schutz der Verwaltung und privater Geschichten empfiehlt sich ein langes, einzigartiges Passwort.</p>
-<p id="password-match" class="error" hidden>Die beiden Passwörter sind identisch.</p>
-</section><section class="creation-step" id="create-visibility"><div class="step-heading"><span class="creation-number">04</span><div><h2>Sichtbarkeit</h2><p class="hint">Wer kann eure Geschichte entdecken?</p></div></div>
-<div class="visibility-options">
-<label class="choice"><input type="radio" name="is_private" value="0" <?= !$private ? 'checked' : '' ?>><span><strong>Öffentlich</strong><small>In der Übersicht sichtbar; Schreiben mit oder ohne Teilnahme-Passwort.</small></span></label>
-<label class="choice"><input type="radio" name="is_private" value="1" <?= $private ? 'checked' : '' ?>><span><strong>Privat</strong><small>Nicht in der Übersicht; Zugang mit Passwort oder geheimem Einladungslink.</small></span></label>
-</div>
-</section><section class="creation-step" id="create-rules"><div class="step-heading"><span class="creation-number">05</span><div><h2>Spielregeln</h2><p class="hint">Gestaltet die Regeln eurer Runde.</p></div></div>
-<label for="turn-size">Sätze pro Zug</label><div class="numeric-control"><button type="button" data-step="-1" aria-label="Einen Satz weniger" hidden>−</button><input id="turn-size" name="sentences_per_turn" type="number" inputmode="numeric" min="1" max="20" required value="<?= escape($size ?? 2) ?>"><button type="button" data-step="1" aria-label="Einen Satz mehr" hidden>+</button></div>
-<label class="check"><input type="checkbox" name="participant_finish" value="1" <?= $finish ? 'checked' : '' ?>> Teilnehmende dürfen mit ihrem Zug die Geschichte abschließen.</label>
-<label class="check"><input type="checkbox" name="use_pixabay" value="1" <?= $pixabay ? 'checked' : '' ?>> Passendes Pixabay-Bild im Finale suchen (nur öffentlich, falls eingerichtet).</label>
-</section><div class="creation-submit"><p class="hint">Danach erhältst du den Einladungslink und Zugang zur Verwaltung. Öffentliche Geschichten sind nach der Auflösung für alle lesbar. Informationen zur Verarbeitung findest du im <a href="datenschutz.php" target="_blank" rel="noopener noreferrer">Datenschutz</a>.</p><button type="submit" id="create-submit">Geschichte erstellen <span aria-hidden="true">→</span></button></div>
-</form><aside class="creation-preview panel" aria-label="Vorschau der Spielregeln"><p class="eyebrow">Eure Schreibreise</p><div class="preview-paper"><span>Eine gemeinsame Geschichte</span><h2 id="preview-title">Noch ohne Titel</h2><span class="preview-rule" id="preview-game"><?= escape(game_modes()[$game][0]??game_modes()['classic'][0]) ?></span><span class="preview-rule" id="preview-mode">Mehrere Geräte</span></div><dl class="preview-details"><div><dt>Sätze je Zug</dt><dd id="preview-size">2</dd></div><div><dt>Sichtbarkeit</dt><dd id="preview-access">Öffentlich</dd></div><div><dt>Teilnahme</dt><dd id="preview-password">Ohne Passwort</dd></div><div><dt>Abschluss</dt><dd id="preview-finish">Verwaltung</dd></div></dl><p class="hint">Das Finale enthält die verdeckten Titelperspektiven, die Geschichte und ihr eigenes Cover.</p></aside></div>
+<div class="creation-layout quick-create"><form method="post" action="create_story.php" class="panel create-form" id="create-story-form">
+<?php csrf_field(); ?><input type="hidden" name="quick_round" value="1">
+<section class="creation-step" id="create-idea"><h2>Wie heißt eure Geschichte?</h2>
+<label for="title" class="sr-only">Titel</label><div class="title-input"><input id="title" name="title" maxlength="255" placeholder="Ein ganz normaler Dienstag …" value="<?= escape($title) ?>"><button id="random-title" class="secondary" type="button" hidden>Würfeln</button></div><p class="hint">Leer lassen? Dann bekommt ihr einen zufälligen Titel.</p></section>
+<section class="creation-step" id="create-mode"><h2>Wie spielt ihr?</h2>
+<div class="visibility-options play-options"><label class="choice"><input type="radio" name="play_mode" value="local" <?= $mode==='local'?'checked':'' ?>><span><strong>Ein Gerät</strong><small>Reicht das Handy herum.</small></span></label><label class="choice"><input type="radio" name="play_mode" value="remote" <?= $mode==='remote'?'checked':'' ?>><span><strong>Mehrere Geräte</strong><small>Alle bekommen einen Link.</small></span></label></div>
+<label for="round-slots">Wie viele seid ihr?</label><input id="round-slots" name="round_slots" type="number" inputmode="numeric" min="2" max="20" required value="<?= escape($slots??4) ?>">
+<div id="round-name"><label for="player-name">Dein Spielname (online)</label><input id="player-name" name="player_name" maxlength="40" placeholder="Person 1" value="<?= escape($name??'') ?>"></div>
+<fieldset class="game-picker"><legend>Spielvariante</legend><div class="game-mode-grid"><?php foreach(game_modes() as $key=>[$label,$description,$symbol]): if($key==='emotion')continue; ?><label class="choice game-mode-card"><input type="radio" name="game_mode" data-game-label="<?= escape($label) ?>" value="<?= escape($key) ?>" <?= $game===$key?'checked':'' ?>><span><strong><?= escape($label) ?></strong><small><?= escape($description) ?></small></span></label><?php endforeach; ?></div></fieldset>
+<div id="prompt-deck"><label for="deck">Würfelstapel</label><select name="prompt_deck" id="deck"><option value="mixed" <?= $deck==='mixed'?'selected':'' ?>>Bunt gemischt</option><option value="objects" <?= $deck==='objects'?'selected':'' ?>>Gegenstände, Orte und Ereignisse</option><option value="absurd" <?= $deck==='absurd'?'selected':'' ?>>Absurd und alltäglich</option><option value="emotion" <?= $deck==='emotion'?'selected':'' ?>>Emotionen</option></select></div>
+<p id="decision-quorum-field" class="hint">Nach jedem Durchlauf stimmen alle über einen Wendepunkt ab.</p>
+<div id="local-count-field" hidden><input type="hidden" name="local_count" value="4"></div>
+</section>
+<details class="quick-advanced" <?= $error!==''?'open':'' ?>><summary>Weitere Einstellungen</summary>
+<section class="creation-step" id="create-rules"><h3>Rundenlänge</h3><label for="rounds">Durchläufe pro Person</label><input id="rounds" type="number" name="rounds" min="1" max="10" value="<?= escape($rounds??2) ?>" required><label for="turn-size">Sätze pro Zug</label><div class="numeric-control"><button type="button" data-step="-1" aria-label="Einen Satz weniger" hidden>−</button><input id="turn-size" name="sentences_per_turn" type="number" min="1" max="20" required value="<?= escape($size??2) ?>"><button type="button" data-step="1" aria-label="Einen Satz mehr" hidden>+</button></div><label class="check"><input type="checkbox" name="participant_finish" value="1" <?= $finish?'checked':'' ?>> Früher gemeinsam beenden</label><label class="check"><input type="checkbox" name="title_round_enabled" value="1" <?= $titles?'checked':'' ?>> Verdeckte Titelrunde vor dem Lesen</label></section>
+<section class="creation-step" id="create-visibility"><h3>Sichtbarkeit</h3><div class="visibility-options"><label class="choice"><input type="radio" name="is_private" value="1" <?= $private?'checked':'' ?>><span><strong>Privat</strong><small>Nur mit Einladungslink oder Passwort.</small></span></label><label class="choice"><input type="radio" name="is_private" value="0" <?= !$private?'checked':'' ?>><span><strong>Öffentlich</strong><small>Die fertige Geschichte ist für alle lesbar.</small></span></label></div><label class="check"><input type="checkbox" name="use_pixabay" value="1" <?= $pixabay?'checked':'' ?>> Pixabay-Cover suchen (öffentlich)</label></section>
+<section class="creation-step" id="create-access"><h3>Zugang</h3><label for="participation">Teilnahme-Passwort (optional)</label><input id="participation" name="participation_password" type="password" autocomplete="new-password"><label for="admin">Verwaltungs-Passwort (optional)</label><input id="admin" name="admin_password" type="password" autocomplete="new-password"><p class="hint">Ohne eigenes Passwort erhältst du einen zufälligen Wiederherstellungscode. Bewahre ihn bei Bedarf auf.</p><p id="password-match" class="error" hidden>Die beiden Passwörter sind identisch.</p></section>
+</details><div class="creation-submit"><p class="hint" id="quick-summary">Privat · 2 Sätze pro Zug · 2 Durchläufe</p><button id="create-submit" type="submit">Losspielen →</button></div></form>
+<aside class="creation-preview panel" aria-label="Vorschau der Spielregeln" hidden><h2 id="preview-title">Noch ohne Titel</h2><span id="preview-game"></span><span id="preview-mode"></span><span id="preview-size"></span><span id="preview-access"></span><span id="preview-password"></span><span id="preview-finish"></span></aside></div>
 <?php page_end(); ?>

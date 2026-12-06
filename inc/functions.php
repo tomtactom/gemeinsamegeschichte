@@ -310,6 +310,7 @@ function page_start(string $title,array $seo=[]): void {
 <link rel="stylesheet" href="css/styles.css?v=<?= (int)filemtime(__DIR__.'/../css/styles.css') ?>">
 <link rel="stylesheet" href="css/preferences.css?v=<?= (int)filemtime(__DIR__.'/../css/preferences.css') ?>">
 <script src="js/preferences.js?v=<?= (int)filemtime(__DIR__.'/../js/preferences.js') ?>" defer></script>
+<script src="js/rounds.js?v=<?= (int)filemtime(__DIR__.'/../js/rounds.js') ?>" defer></script>
 <script src="js/main.js?v=<?= (int)filemtime(__DIR__.'/../js/main.js') ?>" defer></script>
 <script src="js/pwa.js?v=<?= (int)filemtime(__DIR__.'/../js/pwa.js') ?>" defer></script>
 <script src="js/experience.js?v=<?= (int)filemtime(__DIR__.'/../js/experience.js') ?>" defer></script>

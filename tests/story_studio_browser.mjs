@@ -11,8 +11,8 @@ try{
         await page.goto(origin+'/create_story.php');
         await page.locator('#cookie-reject').click();
         assert.equal(await page.locator('#cookie-banner').isVisible(),false);
-        assert.equal(await page.locator('.game-mode-card').count(),6);
-        for(const mode of ['classic','decision','reverse','dice','secret','emotion']){
+        assert.equal(await page.locator('.game-mode-card').count(),5);
+        for(const mode of ['classic','decision','reverse','dice','secret']){
             const card=page.locator('.game-mode-card').filter({has:page.locator('input[value="'+mode+'"]')});
             await card.click();assert.equal(await card.locator('input').isChecked(),true);
             assert.equal(await page.locator('#preview-game').textContent(),await card.locator('strong').textContent());

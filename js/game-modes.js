@@ -1,6 +1,6 @@
 'use strict';
 (()=>{
- const quorum=document.getElementById('decision-quorum-field');if(quorum){const form=quorum.closest('form'),sync=()=>{const show=form.elements.game_mode.value==='decision'&&form.elements.play_mode.value==='remote';quorum.hidden=!show;quorum.querySelector('input').disabled=!show;};form.addEventListener('change',sync);sync();}
+ const quorum=document.getElementById('decision-quorum-field');if(quorum){const form=quorum.closest('form'),sync=()=>{const show=form.elements.game_mode.value==='decision';quorum.hidden=!show;const input=quorum.querySelector('input');if(input)input.disabled=!show;};form.addEventListener('change',sync);sync();}
  const prompt=document.getElementById('game-prompt');let lastPrompt=null;
  if(prompt)document.addEventListener('game-prompt',event=>{
     const data=event.detail,signature=JSON.stringify(data);if(signature===lastPrompt)return;lastPrompt=signature;
@@ -15,7 +15,7 @@
  if(motif){const output=document.getElementById('motif-reveal'),hide=document.getElementById('motif-hide'),button=motif.querySelector('button');let generation=0;
  const conceal=()=>{generation++;output.textContent='';output.hidden=true;hide.hidden=true;button.disabled=false;};
  hide.addEventListener('click',conceal);motif.elements.seat?.addEventListener('change',conceal);window.addEventListener('pagehide',conceal);
- motif.addEventListener('submit',async e=>{e.preventDefault();const run=++generation;button.disabled=true;output.hidden=false;output.textContent='Motiv wird geöffnet …';try{const r=await fetch(motif.action,{method:'POST',credentials:'same-origin',body:new URLSearchParams(new FormData(motif))});if(!r.ok)throw Error('Motiv nicht verfügbar.');const data=await r.json();if(run!==generation)return;output.textContent=data.motif;hide.hidden=false;}catch(e){if(run===generation)output.textContent=e.message;}finally{if(run===generation)button.disabled=false;}});
+ motif.addEventListener('submit',async e=>{if(e.submitter?.value==='mission_share'){if(!window.confirm('Deine Mission als Ratespiel freigeben?'))e.preventDefault();return;}e.preventDefault();const run=++generation;button.disabled=true;output.hidden=false;output.textContent='Motiv wird geöffnet …';try{const r=await fetch(motif.action,{method:'POST',credentials:'same-origin',body:new URLSearchParams(new FormData(motif))});if(!r.ok)throw Error('Motiv nicht verfügbar.');const data=await r.json();if(run!==generation)return;output.textContent=data.motif;hide.hidden=false;}catch(e){if(run===generation)output.textContent=e.message;}finally{if(run===generation)button.disabled=false;}});
  }
  const share=document.getElementById('share-story');
  if(share){const url=new URL(share.dataset.shareUrl,location.href).href,title=share.dataset.shareTitle,box=document.getElementById('share-fallback'),status=document.getElementById('share-status');
