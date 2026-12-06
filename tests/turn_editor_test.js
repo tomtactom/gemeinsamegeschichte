@@ -1,0 +1,12 @@
+'use strict';
+const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
+const context={window:{},document:{querySelector:()=>null,getElementById:()=>null,querySelectorAll:()=>[]}};vm.createContext(context);
+const source=fs.readFileSync('js/main.js','utf8');vm.runInContext(source.slice(0,source.indexOf('const live =')),context);
+vm.runInContext(fs.readFileSync('js/rounds.js','utf8'),context);
+const split=text=>JSON.parse(JSON.stringify(context.window.GGTurnEditor.split(text,context.validTurnSentence)));
+assert.deepEqual(split('Was ist das? Hilfe!'),{parts:['Was ist das?','Hilfe!'],tail:''});
+assert.deepEqual(split('„Kommst du mit?“, fragte sie. Dr. Müller nickte.'),{parts:['„Kommst du mit?“, fragte sie.','Dr. Müller nickte.'],tail:''});
+assert.deepEqual(split('Das kostet 3.14 Euro. Noch offen'),{parts:['Das kostet 3.14 Euro.'],tail:'Noch offen'});
+assert.deepEqual(split('Das ist z. B. möglich. Wirklich?'),{parts:['Das ist z. B. möglich.','Wirklich?'],tail:''});
+assert.equal(split('A. B. C.').parts.length,3);
+console.log('Unified editor sentence segmentation passed');

@@ -67,4 +67,28 @@ try{
         await context.close();
         console.log('Responsive creation, cookie choices and Story Studio Chromium: '+viewport.width+'×'+viewport.height+' passed');
     }
+    const context=await browser.newContext({viewport:{width:360,height:800},reducedMotion:'reduce'}),page=await context.newPage();
+    const errors=[];page.on('pageerror',error=>errors.push(String(error)));
+    await page.goto(origin+'/create_story.php');await page.locator('#cookie-reject').click();
+    await page.locator('#round-slots').fill('2');
+    await page.locator('#title').fill('Browser Schnellrunde');
+    await page.locator('.quick-advanced summary').click();await page.locator('#rounds').fill('1');
+    await page.locator('#create-submit').click();await page.locator('#round-lobby').waitFor();
+    await page.locator('[name=player_1]').fill('Nora');await page.locator('[name=player_2]').fill('Kim');
+    await page.getByRole('button',{name:'Erste Runde starten'}).click();
+    await page.getByRole('button',{name:/Ich bin Nora/}).click();
+    await page.locator('#free-turn').fill('Was war das? Ein Pinguin stand an der Tür!');
+    assert.equal(await page.locator('#turn-submit').isEnabled(),true);
+    assert.equal(await page.locator('#sentence').inputValue(),'Was war das?');
+    await page.locator('#turn-submit').click();
+    await page.getByRole('button',{name:/Ich bin Kim/}).click();
+    assert.equal(await page.locator('#last-sentence').textContent(),'Ein Pinguin stand an der Tür!');
+    await page.locator('#free-turn').fill('Er trug einen Hut. Alle lachten!');
+    await page.locator('#turn-submit').click();await page.locator('#shared-finale').waitFor();
+    assert.equal(await page.locator('#reading-book').isVisible(),false);
+    await page.locator('#reveal-start').click();assert.equal(await page.locator('#reveal-text').textContent(),'Was war das?');
+    await page.locator('#reveal-next').click();assert.equal(await page.locator('#reveal-text').textContent(),'Ein Pinguin stand an der Tür!');
+    await page.locator('#read-all').click();assert.equal(await page.locator('#reading-book').isVisible(),true);
+    assert(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1),'Quick round overflow');
+    assert.deepEqual(errors,[]);await context.close();console.log('Real browser quick local round, unified editor and shared reveal passed');
 }finally{await browser.close();}

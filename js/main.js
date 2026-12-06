@@ -155,7 +155,7 @@ if (live) {
                 }
             }
             decisionNeeded=state.decisionNeedsOptions===true;
-            if(state.round){const p=state.round.players.find(p=>p.seat===state.round.next),name=document.getElementById('round-current-name'),label=document.getElementById('round-turn-label');if(name&&p)name.textContent=p.name+' ist dran';if(label)label.textContent='Zug '+Math.min(state.round.turns+1,state.round.goal??Infinity)+(state.round.goal?' von '+state.round.goal:'');}
+            if(state.round){const p=state.round.players.find(p=>p.seat===state.round.next),name=document.getElementById('round-current-name'),label=document.getElementById('round-turn-label');if(name&&p&&name.textContent!==p.name+' ist dran')name.textContent=p.name+' ist dran';const skipSeat=document.getElementById('skip-seat'),skipTurn=document.getElementById('skip-turn');if(skipSeat)skipSeat.value=String(state.round.next);if(skipTurn)skipTurn.value=String(state.round.turns);if(label)label.textContent='Zug '+Math.min(state.round.turns+1,state.round.goal??Infinity)+(state.round.goal?' von '+state.round.goal:'');}
             currentVersion = state.version;
             lastTitle = state.title;
             currentStatus = state.status;

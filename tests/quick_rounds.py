@@ -1,0 +1,86 @@
+"""Game variants and actual binary exports using a disposable test database."""
+import http.cookiejar, urllib.request, urllib.parse, urllib.error, json, re, io, zipfile, time
+from xml.etree import ElementTree
+BASE='http://127.0.0.1:8080/'
+def browser(): return urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
+def raw(client,path,data=None,expected=200):
+    try: r=client.open(BASE+path,data=None if data is None else urllib.parse.urlencode(data).encode(),timeout=10)
+    except urllib.error.HTTPError as e:r=e
+    with r:
+        content=r.read()
+        assert r.code==expected,(path,r.code,expected,content[:300])
+        return content,r.geturl(),r.headers
+def get(client,path): return raw(client,path)[0].decode()
+def csrf(page):return re.search(r'name="csrf" value="([a-f0-9]{64})"',page).group(1)
+def field(page,name):return re.search(r'name="'+name+r'" value="([^"]+)"',page).group(1)
+def post(client,path,page,expected=200,**fields):
+    result,url,_=raw(client,path,{'csrf':csrf(page),**fields},expected)
+    return result.decode(),url
+
+import html
+def state(client,path):return json.loads(get(client,path+'&view=state'))
+def add(client,path,page,**kw):return post(client,path,page,action='add',version=field(page,'version'),**kw)[0]
+def create(mode,local=False,slots=3,rounds=2,deck='mixed'):
+    owner=browser();page=get(owner,'create_story.php')
+    page,url=post(owner,'create_story.php',page,quick_round='1',title='Schnellrunde '+mode,game_mode=mode,play_mode='local' if local else 'remote',round_slots=str(slots),rounds=str(rounds),prompt_deck=deck,player_name='Mika',is_private='1',participant_finish='1')
+    path=url.split('/')[-1]
+    assert path.startswith('story.php') and 'id="round-lobby"' in page and 'recovery-code' in page
+    assert state(owner,path)['status']=='lobby'
+    return owner,path,page
+def invite(page):
+    return html.unescape(re.search(r'data-copy-link="([^"]+&amp;key=[^"]+)"',page).group(1))
+a,path,p=create('decision')
+link=invite(p)
+b,c=browser(),browser()
+for client,name in [(b,'Alex'),(c,'Sam')]:
+    p2=get(client,link);post(client,path,p2,action='round_join',player_name=name)
+assert state(a,path)['round']['players']==[{'seat':1,'name':'Mika'},{'seat':2,'name':'Alex'},{'seat':3,'name':'Sam'}]
+assert state(a,path)['canSubmit']==False
+post(b,path,get(b,path),403,action='round_start')
+post(a,path,get(a,path),action='round_start')
+assert state(a,path)['canSubmit'] and not state(b,path)['canSubmit']
+post(b,path,get(b,path),409,action='add',version='0',sentence='Zu früh.',sentence2='Noch einmal.')
+assert not state(a,path)['decisionNeedsOptions']
+add(a,path,get(a,path),sentence='Was war das?',sentence2='Ein Pinguin stand an der Tür!')
+assert state(b,path)['canSubmit'] and not state(c,path)['canSubmit']
+assert 'Was war das?' not in get(b,path)
+add(b,path,get(b,path),sentence='Er trug einen Hut.',sentence2='Der Hut sprach.')
+assert state(c,path)['decisionNeedsOptions']
+add(c,path,get(c,path),sentence='Das erschreckte ihn.',sentence2='Der Hut flüsterte eine Adresse.',decision_a='Nachsehen',decision_b='Zu Hause bleiben')
+assert state(a,path)['status']=='decision'
+for client,choice in [(a,'2'),(b,'1'),(c,'1')]:
+    p2=get(client,path);post(client,path,p2,action='decision_vote',version=field(p2,'version'),choice=choice)
+assert state(a,path)['prompt']['items']==['Nachsehen']
+add(a,path,get(a,path),sentence='Sie ging zur Adresse.',sentence2='Dort wartete ein Bus.',finish='1')
+assert state(a,path)['status']=='completed'
+p=get(a,path);assert 'Eure Geschichte ist fertig!' in p and 'Wer hat das geschrieben?' in p
+sentence=re.search(r'<select name="sentence_id"><option value="(\d+)">',p).group(1)
+guess=re.search(r'<select name="guess"><option value="([^"]+)"',p).group(1)
+result=json.loads(post(a,path,p,action='author_guess',sentence_id=sentence,guess=guess)[0])
+assert result=={'correct':True,'name':'Mika'}
+raw(browser(),path+'&view=epub',expected=403)
+admin=path.replace('story.php','admin.php');newp,newurl=post(a,admin,get(a,admin),action='restart_round')
+newpath=newurl.split('/')[-1];assert newpath!=path and state(a,newpath)['round']['players']==state(a,path)['round']['players']
+assert state(a,newpath)['status']=='lobby'
+print('Quick private lobby, ordered turns, sparse decision, final author guess and restart passed')
+a,path,p=create('secret',local=True,slots=2,rounds=1)
+post(a,path,p,action='round_start',player_1='Nora',player_2='Kim')
+p=get(a,path);assert 'Nora ist an der Reihe.' in p
+p=post(a,path,p,action='ready')[0]
+motif=state(a,path)['prompt']['items'][0]
+add(a,path,p,sentence='Ein Hahn krähte.',sentence2='Der Wecker fiel herunter!')
+p=get(a,path);assert 'Kim ist an der Reihe.' in p and motif not in p
+p=post(a,path,p,action='ready')[0]
+add(a,path,p,sentence='Was war geschehen?',sentence2='Alle lachten!')
+assert state(a,path)['status']=='completed'
+p=get(a,path);assert motif not in p
+result=json.loads(post(a,path,p,action='motif_review',seat='1')[0]);assert result['motif']==motif
+p=post(a,path,p,action='mission_share',seat='1')[0]
+challenge=field(p,'challenge')
+result=json.loads(post(a,path,p,action='mission_guess',challenge=challenge,guess=motif)[0]);assert result['correct'] and result['answer']==motif
+print('Named local handoffs, distinct mission privacy, guessing and automatic completion passed')
+a,path,p=create('dice',local=True,slots=2,rounds=1,deck='emotion')
+post(a,path,p,action='round_start',player_1='A',player_2='B')
+post(a,path,get(a,path),action='ready')
+assert len(state(a,path)['prompt']['items'])==1 and state(a,path)['prompt']['label']=='Dein Gefühl'
+print('Emotions integrated into the new dice deck')

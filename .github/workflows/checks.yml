@@ -44,6 +44,7 @@ jobs:
           find . -name '*.php' -print0 | xargs -0 -n1 php -l
           node --check js/main.js
           node --check js/rounds.js
+          node tests/turn_editor_test.js
           node --check js/pwa.js
           node --check js/experience.js
           node --check js/player.js
@@ -66,6 +67,8 @@ jobs:
           python3 tests/integration.py
           php -r 'require "inc/db_connect.php"; connect_database()->query("DELETE FROM rate_limits");'
           python3 tests/game_modes.py
+          php -r 'require "inc/db_connect.php"; connect_database()->query("DELETE FROM rate_limits");'
+          python3 tests/quick_rounds.py
       - name: Story Studio real browser smoke test
         if: matrix.php == '8.4'
         run: |
