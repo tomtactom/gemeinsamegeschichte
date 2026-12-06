@@ -40,9 +40,10 @@ for fmt in ['pdf','epub']:
         x=ElementTree.fromstring(z.read('EPUB/story.xhtml'));text=' '.join(x.itertext());assert text.index('Ein Brief kam an.')<text.index('Das war das Ende.')
 p=get(a,path)
 candidate=field(p,'candidate')
-p=post(a,path,p,action='title_vote',candidate=candidate)[0]
+ballot=p
+p=post(a,path,ballot,action='title_vote',candidate=candidate)[0]
 assert '1 Stimme' in p
-p=post(a,path,p,action='title_vote',candidate=candidate)[0]
+p=post(a,path,ballot,action='title_vote',candidate=candidate)[0]
 assert '2 Stimmen' not in p
 assert 'id="share-story"' in p
 print('Reverse order, actual PDF/EPUB ZIP and idempotent title vote passed')
