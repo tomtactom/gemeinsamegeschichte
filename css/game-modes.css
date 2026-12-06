@@ -3,3 +3,5 @@
 @keyframes prompt-reveal{from{opacity:.55;transform:translateY(7px)}to{opacity:1;transform:none}}@media(prefers-reduced-motion:no-preference){.game-prompt .prompt-items strong,.decision-paths button{animation:prompt-reveal .4s ease-out both}.prompt-items strong:nth-child(2){animation-delay:.1s}.prompt-items strong:nth-child(3){animation-delay:.2s}}@media(max-width:500px){.decision-paths{grid-template-columns:1fr}.decision-paths button{min-height:7rem}.studio-keepsake-actions button{width:100%}}@media(prefers-color-scheme:dark){.story-studio[data-scene=decision]{--studio-accent:#e9c88c;--studio-soft:#4a3e30}}
 
 #share-fallback{line-height:2.4;overflow-wrap:anywhere}#share-fallback a{display:inline-flex;min-height:44px;align-items:center;padding:0 .25rem}.game-mode-card input{flex:none}.game-decision .decision-form{margin:1rem 0}.title-results>div span{min-width:0}.game-prompt[hidden]{display:none!important}
+
+#decision-quorum-field{margin:1rem 0;padding:.85rem;border:1px solid var(--line);border-radius:.7rem;background:var(--accent-soft)}

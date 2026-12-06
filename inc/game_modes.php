@@ -47,7 +47,7 @@ function decision_tally(mysqli $db,int $id,int $version):array {
     $row=$db->execute_query('SELECT COALESCE(SUM(choice=1),0) a,COALESCE(SUM(choice=2),0) b FROM decision_votes WHERE story_id=? AND version=?',[$id,$version])->fetch_assoc();
     return [(int)$row['a'],(int)$row['b']];
 }
-function game_vote_target(array $story):int {return local_mode($story)?(int)$story['local_count']:2;}
+function game_vote_target(array $story):int {return local_mode($story)?(int)$story['local_count']:max(2,min(20,(int)($story['decision_quorum']??2)));}
 function decision_voter(mysqli $db,array $story,int $version):?string {
     if(!can_write($story))return null;
     if(!local_mode($story))return writer_key();

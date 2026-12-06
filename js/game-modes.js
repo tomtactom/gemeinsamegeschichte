@@ -1,5 +1,6 @@
 'use strict';
 (()=>{
+ const quorum=document.getElementById('decision-quorum-field');if(quorum){const form=quorum.closest('form'),sync=()=>{const show=form.elements.game_mode.value==='decision'&&form.elements.play_mode.value==='remote';quorum.hidden=!show;quorum.querySelector('input').disabled=!show;};form.addEventListener('change',sync);sync();}
  const prompt=document.getElementById('game-prompt');let lastPrompt=null;
  if(prompt)document.addEventListener('game-prompt',event=>{
     const data=event.detail,signature=JSON.stringify(data);if(signature===lastPrompt)return;lastPrompt=signature;
@@ -14,7 +15,7 @@
  if(share){const url=new URL(share.dataset.shareUrl,location.href).href,title=share.dataset.shareTitle,box=document.getElementById('share-fallback'),status=document.getElementById('share-status');
  document.getElementById('share-whatsapp').href='https://wa.me/?text='+encodeURIComponent(title+' '+url);
  document.getElementById('share-facebook').href='https://www.facebook.com/sharer/sharer.php?u='+encodeURIComponent(url);
- document.getElementById('share-mastodon').href='https://bsky.app/intent/compose?text='+encodeURIComponent(title+' '+url);
+ document.getElementById('share-bluesky').href='https://bsky.app/intent/compose?text='+encodeURIComponent(title+' '+url);
  document.getElementById('share-email').href='mailto:?subject='+encodeURIComponent(title)+'&body='+encodeURIComponent(url);
  share.addEventListener('click',async()=>{if(navigator.share){try{await navigator.share({title,url});return;}catch(e){if(e.name==='AbortError')return;}}box.hidden=!box.hidden;});
  document.getElementById('share-copy').addEventListener('click',async()=>{try{await navigator.clipboard.writeText(url);status.textContent='Link kopiert.';}catch{status.textContent=url;}});

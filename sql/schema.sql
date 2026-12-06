@@ -12,6 +12,7 @@ CREATE TABLE IF NOT EXISTS stories (
     play_mode ENUM('remote','local') NOT NULL DEFAULT 'remote',
     game_mode VARCHAR(24) NOT NULL DEFAULT 'classic',
     game_seed CHAR(64) CHARACTER SET ascii COLLATE ascii_bin NULL,
+    decision_quorum TINYINT UNSIGNED NOT NULL DEFAULT 2,
     decision_pending BOOLEAN NOT NULL DEFAULT FALSE,
     decision_a VARCHAR(300) NULL,
     decision_b VARCHAR(300) NULL,

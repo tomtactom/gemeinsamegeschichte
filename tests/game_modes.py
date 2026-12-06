@@ -16,9 +16,9 @@ def field(page,name):return re.search(r'name="'+name+r'" value="([^"]+)"',page).
 def post(client,path,page,expected=200,**fields):
     result,url,_=raw(client,path,{'csrf':csrf(page),**fields},expected)
     return result.decode(),url
-def create(mode,local=False,private=False):
+def create(mode,local=False,private=False,quorum=2):
     owner=browser();page=get(owner,'create_story.php')
-    _,url=post(owner,'create_story.php',page,title='Modustest '+mode,game_mode=mode,play_mode='local' if local else 'remote',local_count='2',admin_password='test-admin-123',participant_finish='1',is_private='1' if private else '0')
+    _,url=post(owner,'create_story.php',page,title='Modustest '+mode,game_mode=mode,decision_quorum=str(quorum),play_mode='local' if local else 'remote',local_count='2',admin_password='test-admin-123',participant_finish='1',is_private='1' if private else '0')
     path=url.split('/')[-1].replace('admin.php','story.php')
     return owner,path
 def state(client,path): return json.loads(get(client,path+'&view=state'))
@@ -47,7 +47,7 @@ assert '2 Stimmen' not in p
 assert 'id="share-story"' in p
 print('Reverse order, actual PDF/EPUB ZIP and idempotent title vote passed')
 
-a,path=create('decision');b=browser()
+a,path=create('decision',quorum=3);b=browser();third=browser()
 p=get(a,path)
 p=add(a,path,p,sentence='Ein Brief lag dort.',sentence2='Sie sah ihn.',decision_a='Öffnen',decision_b='Verstecken')
 assert 'id="decision-round"' in p and state(a,path)['status']=='decision'
@@ -55,6 +55,9 @@ q=get(b,path);v=field(q,'version')
 p=post(a,path,p,action='decision_vote',version=v,choice='2')[0]
 assert state(a,path)['decisionProgress']['submitted']==1
 q=post(b,path,q,action='decision_vote',version=v,choice='2')[0]
+assert state(b,path)['status']=='decision' and state(b,path)['decisionProgress']['total']==3
+post(third,path,get(third,path),action='decision_vote',version=v,choice='1')
+q=get(b,path)
 assert state(b,path)['status']=='ongoing' and state(b,path)['prompt']['items']==['Verstecken']
 q=add(b,path,q,sentence='Sie versteckte ihn.',sentence2='Das Licht erlosch.',finish='1')
 assert state(b,path)['status']=='titles'

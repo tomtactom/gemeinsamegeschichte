@@ -4,7 +4,7 @@ require_once __DIR__ . '/inc/bootstrap.php';
 $title = '';
 $private = false;
 $size = 2; $finish = false; $pixabay = true;
-$game='classic'; $mode='remote'; $localCount=2; $noPassword=false;
+$game='classic'; $quorum=2; $mode='remote'; $localCount=2; $noPassword=false;
 $error = '';
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     rate_limit($conn, 'create', 10);
@@ -13,13 +13,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $noPassword = $participant === '';
     $game=input('game_mode')?:'classic';
     $mode = input('play_mode') ?: 'remote';
+    $quorum=$game==='decision'&&$mode==='remote'?local_player_count(input('decision_quorum')?:'2'):2;
     $localCount = $mode==='remote'?2:local_player_count(input('local_count') ?: '2');
     $admin = input('admin_password');
     $private = input('is_private') === '1';
     $size = turn_size(input('sentences_per_turn') ?: '2');
     $finish = input('participant_finish') === '1';
     $pixabay = input('use_pixabay') === '1';
-    if(!isset(game_modes()[$game])){$error='Wähle eine Spielvariante.';}
+    if(!isset(game_modes()[$game])||$quorum===null){$error='Wähle eine Spielvariante.';}
     elseif (!in_array($mode,['local','remote'],true) || $localCount === null) {
         $error = 'Wähle einen Spielmodus und 2 bis 20 Personen.';
     } elseif ($size === null) {
@@ -34,7 +35,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $ph = $noPassword ? '' : hash_story_password($participant);
         $accessKey = $private && $noPassword ? bin2hex(random_bytes(32)) : null;
         $ah = hash_story_password($admin);
-        $conn->execute_query('INSERT INTO stories (title, participation_password_hash, admin_password_hash, is_private, sentences_per_turn, participant_finish, use_pixabay, play_mode, local_count, access_key, game_mode,game_seed) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', [$title, $ph, $ah, (int)$private, $size, (int)$finish, (int)$pixabay, $mode, $localCount, $accessKey,$game,bin2hex(random_bytes(32))]);
+        $conn->execute_query('INSERT INTO stories (title, participation_password_hash, admin_password_hash, is_private, sentences_per_turn, participant_finish, use_pixabay, play_mode, local_count, access_key, game_mode,game_seed,decision_quorum) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', [$title, $ph, $ah, (int)$private, $size, (int)$finish, (int)$pixabay, $mode, $localCount, $accessKey,$game,bin2hex(random_bytes(32)),$quorum]);
         $id = (int)$conn->insert_id;
         $story = find_story($conn, $id);
         grant($story, 'admin');
@@ -57,7 +58,7 @@ page_start('Neue Geschichte erstellen',['index'=>true,'path'=>'create_story.php'
 <label class="choice"><input type="radio" name="play_mode" value="local" <?= $mode==='local'?'checked':'' ?>><span><strong>An einem Gerät</strong><small>Reicht das Gerät nach jedem Zug weiter. Der nächste Satz erscheint erst nach der Übergabe.</small></span></label>
 <label class="choice"><input type="radio" name="play_mode" value="remote" <?= $mode==='remote'?'checked':'' ?>><span><strong>An mehreren Geräten</strong><small>Jede Person öffnet den Einladungslink auf dem eigenen Gerät.</small></span></label>
 </div>
-<div id="local-count-field"><label for="local-count">Anzahl der Personen am gemeinsamen Gerät</label><input id="local-count" name="local_count" type="number" min="2" max="20" required value="<?= escape($localCount ?? 2) ?>"><p class="hint">Die Reihenfolge bleibt gleich: Person 1, Person 2 usw.</p></div>
+<div id="decision-quorum-field"><label for="decision-quorum">Stimmen pro Online-Entscheidung</label><input id="decision-quorum" name="decision_quorum" type="number" min="2" max="20" value="<?= escape($quorum??2) ?>"><p class="hint">Bei Erreichen dieser Stimmenzahl beginnt der nächste Zug. Am gemeinsamen Gerät entscheidet die gesamte Runde.</p></div><div id="local-count-field"><label for="local-count">Anzahl der Personen am gemeinsamen Gerät</label><input id="local-count" name="local_count" type="number" min="2" max="20" required value="<?= escape($localCount ?? 2) ?>"><p class="hint">Die Reihenfolge bleibt gleich: Person 1, Person 2 usw.</p></div>
 </section><section class="creation-step" id="create-access"><div class="step-heading"><span class="creation-number">03</span><div><h2>Eure Zugänge</h2><p class="hint">Entscheidet, wer schreiben und verwalten kann.</p></div></div>
 <label for="participation">Teilnahme-Passwort (optional)</label>
 <p class="hint">Leer lassen für einen Zugang ohne Passwort. Bei privaten Geschichten erhältst du dann einen geheimen Einladungslink.</p>

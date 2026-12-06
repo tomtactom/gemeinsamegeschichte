@@ -88,7 +88,7 @@ page_start($authorized ? 'Verwaltung: ' . $story['title'] : 'Geschichte verwalte
 <section class="panel admin-overview">
 <p class="eyebrow">Deine Spielrunde</p><h2>Übersicht</h2>
 <div class="admin-stats"><div><span>Status</span><strong><?= escape(status_label(story_phase($story))) ?></strong></div><div><span>Sichtbarkeit</span><strong><?= $story['is_private']?'Privat':'Öffentlich' ?></strong></div><div><span>Gespeicherte Sätze</span><strong><?= contribution_count($conn,$id) ?></strong></div></div>
-<p>Spielvariante: <strong><?= escape(game_modes()[game_mode($story)][0]) ?></strong></p><p><?= local_mode($story) ? 'Ein gemeinsames Gerät · '.(int)$story['local_count'].' Personen' : 'Mehrere Geräte · Online-Multiplayer' ?></p>
+<p>Spielvariante: <strong><?= escape(game_modes()[game_mode($story)][0]) ?></strong><?php if(game_mode($story)==='decision'): ?> · <?= game_vote_target($story) ?> Stimmen je Entscheidung<?php endif; ?></p><p><?= local_mode($story) ? 'Ein gemeinsames Gerät · '.(int)$story['local_count'].' Personen' : 'Mehrere Geräte · Online-Multiplayer' ?></p>
 <p><?= no_participation_password($story) ? ($story['is_private'] ? 'Der geheime Link gewährt Zugang. Teile ihn nur mit eingeladenen Personen.' : 'Teilnahme ohne Passwort möglich.') : 'Teile den Link und das Teilnahme-Passwort getrennt.' ?></p>
 <div class="inline-actions"><a class="button" href="<?= escape(share_story_url($story)) ?>">Zur Schreibseite →</a><button type="button" class="button secondary" data-copy-link="<?= escape(share_story_url($story)) ?>" hidden>Einladungslink kopieren</button></div><p class="hint copy-feedback" role="status"></p>
 </section>
