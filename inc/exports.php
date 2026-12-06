@@ -12,7 +12,7 @@ function export_zip(array $files):string{
 }
 function export_xml(string $s):string{return htmlspecialchars($s,ENT_QUOTES|ENT_XML1|ENT_SUBSTITUTE,'UTF-8');}
 function export_epub(string $title,array $paragraphs,int $id):string{
-    $t=export_xml($title);$uid='urn:uuid:'.hash('sha256',$id.':'.$title.':'.implode(' ',$paragraphs));
+    $t=export_xml($title);$hash=hash('sha256',$id.':'.$title.':'.implode(' ',$paragraphs));$uid='urn:uuid:'.substr($hash,0,8).'-'.substr($hash,8,4).'-4'.substr($hash,13,3).'-8'.substr($hash,17,3).'-'.substr($hash,20,12);
     $body=implode('',array_map(fn($p)=>'<p>'.export_xml($p).'</p>',$paragraphs));
     $xhtml='<?xml version="1.0" encoding="UTF-8"?><html xmlns="http://www.w3.org/1999/xhtml" lang="de"><head><title>'.$t.'</title><link rel="stylesheet" href="style.css"/></head><body><h1>'.$t.'</h1>'.$body.'</body></html>';
     return export_zip([
@@ -29,10 +29,10 @@ function pdf_string(string $s):string{
     return '('.str_replace(["\\","(",")","\r","\n"],["\\\\","\\(","\\)"," "," "],$s).')';
 }
 function export_pdf(string $title,array $paragraphs):string{
-    $lines=[];foreach($paragraphs as $p){$p=preg_replace('/\s+/u',' ',trim($p))??'';$line='';
+    $lines=[];foreach(array_merge([$title,''],$paragraphs) as $p){$p=preg_replace('/\s+/u',' ',trim($p))??'';$line='';
         foreach(preg_split('/ /u',$p,-1,PREG_SPLIT_NO_EMPTY) as $word){
-            while(mb_strlen($word)>73){if($line!==''){$lines[]=$line;$line='';}$lines[]=mb_substr($word,0,73);$word=mb_substr($word,73);}
-            if(mb_strlen($line.' '.$word)>73){$lines[]=$line;$line=$word;}else $line=trim($line.' '.$word);
+            while(mb_strlen($word)>65){if($line!==''){$lines[]=$line;$line='';}$lines[]=mb_substr($word,0,65);$word=mb_substr($word,65);}
+            if(mb_strlen($line.' '.$word)>65){$lines[]=$line;$line=$word;}else $line=trim($line.' '.$word);
         }if($line!=='')$lines[]=$line;$lines[]='';
     }
     $pages=array_chunk($lines?:[''],37);$objects=[1=>'<< /Type /Catalog /Pages 2 0 R >>',3=>'<< /Type /Font /Subtype /Type1 /BaseFont /Times-Roman /Encoding /WinAnsiEncoding >>',4=>'<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>'];$kids=[];

@@ -113,3 +113,10 @@ check(eleven_key_problem('sk_example complete_key')!==null,'Reject internal whit
 check(eleven_key_problem('sk_example_complete_key','sk_example_complete_key')!==null,'Reject swapped/equal key and voice ID');
 check(str_contains(eleven_error(400,'invalid_api_key'),'gesendeten API-Schlüssel'),'Specific rejection diagnostic');
 check(str_contains(eleven_error(403,'missing_permissions'),'Berechtigung'),'Permission distinct from key rejection');
+
+check(game_mode(['game_mode'=>'bad'])==='classic','Unknown mode safely falls back');
+check(game_insert_order(['game_mode'=>'reverse'],['a','b'])===['b','a'],'Reverse turn insertion order');
+check(decision_options('a','A')===null && decision_options('a','b')===['a','b'],'Distinct decision options');
+$epub=export_epub('Titel & Ä',['Text < & >.'],1);
+check(str_starts_with($epub,"PK\x03\x04")&&str_contains($epub,'Text &lt; &amp; &gt;.'),'EPUB XML escaping');
+check(str_starts_with(export_pdf('Titel',['Text.']),'%PDF-1.4'),'Valid PDF header');

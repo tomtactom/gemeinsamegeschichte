@@ -72,3 +72,12 @@ function title_vote_voter(mysqli $db,array $story):?string {
 function title_vote_candidates(mysqli $db,int $id):array {
     return $db->execute_query('SELECT t.writer,t.title,COUNT(v.voter) votes FROM title_suggestions t LEFT JOIN title_votes v ON v.story_id=t.story_id AND v.candidate=t.writer WHERE t.story_id=? GROUP BY t.writer,t.title ORDER BY t.title,t.writer',[$id])->fetch_all(MYSQLI_ASSOC);
 }
+
+function decision_needs_options(mysqli $db,array $story):bool{
+    if(game_mode($story)!=='decision'||story_phase($story)!=='ongoing')return false;
+    return $story['max_sentences']===null||contribution_count($db,(int)$story['id'])+(int)$story['sentences_per_turn']<(int)$story['max_sentences'];
+}
+function local_voter_seat(array $story,string $voter):int{
+    for($i=1;$i<=(int)$story['local_count'];$i++)if(hash_equals(local_seat_writer($story,$i),$voter))return $i;
+    return 0;
+}

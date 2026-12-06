@@ -32,13 +32,14 @@ if (live) {
     const accept = document.getElementById('accept-context');
     const reload = document.getElementById('turn-reload');
     const isLocal = live.dataset.local === '1';
+    let decisionNeeded=live.dataset.decisionNeedsOptions==='1';
     let currentVersion = Number(live.dataset.version);
     let allowed = !!fields && !fields.disabled;
     let stale = false, sending = false, polling = false, authLost = false;
     let currentStatus = live.dataset.status;
     let lastTitle = title.textContent;
     let waiting = !!fields && fields.disabled && currentStatus === 'ongoing';
-    const draft = () => inputs.some(input => input.value.trim() !== '');
+    const draft = () => inputs.some(input => input.value.trim() !== '')||!!(form?.elements.decision_a?.value.trim()||form?.elements.decision_b?.value.trim());
     function updateForm() {
         if (!form) return;
         const valid = inputs.map((input, i) => {
@@ -60,7 +61,7 @@ if (live) {
         progressWrap.hidden = fields.hidden;
         waitingPanel.hidden = !waiting || currentStatus !== 'ongoing';
         const options=document.getElementById('decision-options');
-        const needsOptions=!!options&&!form.elements.finish?.checked;
+        const needsOptions=!!options&&decisionNeeded&&!form.elements.finish?.checked;
         if(options){options.hidden=!needsOptions;options.disabled=!needsOptions||!allowed||sending;}
         const a=form.elements.decision_a?.value.trim()||'',b=form.elements.decision_b?.value.trim()||'';
         submit.disabled = sending || !allowed || stale || !valid.every(Boolean)||(needsOptions&&(!a||!b||a.toLocaleLowerCase('de')===b.toLocaleLowerCase('de')));
@@ -138,6 +139,7 @@ if (live) {
                     stale = false;
                 }
             }
+            decisionNeeded=state.decisionNeedsOptions===true;
             currentVersion = state.version;
             lastTitle = state.title;
             currentStatus = state.status;

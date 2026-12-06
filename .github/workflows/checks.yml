@@ -61,6 +61,8 @@ jobs:
           PHP_CLI_SERVER_WORKERS=4 php -S 127.0.0.1:8080 > /tmp/story-test-server.log 2>&1 &
           trap 'kill $! 2>/dev/null || true' EXIT
           python3 tests/integration.py
+          php -r 'require "inc/db_connect.php"; connect_database()->query("DELETE FROM rate_limits");'
+          python3 tests/game_modes.py
       - name: Story Studio real browser smoke test
         if: matrix.php == '8.4'
         run: |
