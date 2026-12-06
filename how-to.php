@@ -6,7 +6,7 @@ require_once __DIR__.'/inc/bootstrap.php';
 if($_SERVER['REQUEST_METHOD']==='POST')fail(405,'Nicht verfügbar.');
 page_start('How-to & FAQ',['index'=>true,'path'=>'how-to.php','description'=>'Lerne das gemeinsame Schreibspiel mit einer animierten Beispielgeschichte kennen: Spielregeln, Multiplayer, Titelrunde, Vorlesen und häufige Fragen.']);
 $chapters=[
-['01','Der Anfang','Mika erstellt eine Geschichte','Der Schlüssel im Regen','Mika','Eine Idee, drei Personen und zwei Sätze pro Zug. Mika erstellt die Geschichte und teilt den Einladungslink mit Alex und Sam.','create'],
+['01','Der Anfang','Mika erstellt eine Geschichte','Der Schlüssel im Regen','Mika','Eine Idee, drei Personen und zwei Sätze pro Zug. Mika erstellt die Geschichte, erlaubt den Abschluss durch Teilnehmende und teilt den Einladungslink mit Alex und Sam.','create'],
 ['02','Mikas Zug','Zwei Sätze entstehen','Unter der Tür lag ein kleiner Umschlag.','Mika','Mika schreibt: „Der Regen trommelte gegen das Fenster. Unter der Tür lag ein kleiner Umschlag.“ Nur der zweite Satz wird weitergegeben.','write'],
 ['03','Alex ist dran','Eine neue Perspektive','Unter der Tür lag ein kleiner Umschlag.','Alex','Alex kennt nur den Titel und diesen letzten Satz. Alex schreibt: „Darin steckte ein goldener Schlüssel. Er passte zu keiner Tür im Haus.“','handoff'],
 ['04','Sams Zug','Die Überraschung','Er passte zu keiner Tür im Haus.','Sam','Sam ergänzt: „Im Garten öffnete er einen winzigen Briefkasten. Darin leuchtete eine Karte zum Mond.“ Die Runde beendet das Schreiben.','write'],

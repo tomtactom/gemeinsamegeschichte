@@ -47,6 +47,7 @@ jobs:
           node --check js/experience.js
           node --check js/player.js
           node --check js/guide.js
+          node tests/player_test.js
           node --check sw.js
           node tests/pwa_test.js
           php tests/unit.php

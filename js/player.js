@@ -80,7 +80,7 @@
     audio.addEventListener('pause',()=>{if(active&&url&&!loading&&!internal&&!audio.ended)state('paused');});
     audio.addEventListener('ended',()=>{if(active&&url&&!loading){if(index+1<count)playPart(index+1);else reset('Geschichte vollständig vorgelesen.','finished');}});
     audio.addEventListener('error',()=>{if(active&&url&&!loading&&!internal&&audio.error)reset('Die Audiodatei konnte nicht abgespielt werden.','error');});
-    window.addEventListener('pagehide',()=>{reset('Bereit zum Vorlesen');consent=false;});
+    window.addEventListener('pagehide',()=>{if(enabled)reset('Bereit zum Vorlesen');consent=false;});
     if(!enabled){speed.disabled=true;mute.disabled=true;volume.disabled=true;}
     updatePart();updateTime();state('idle');
 })();
