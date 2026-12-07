@@ -88,7 +88,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $lock=hash('sha256','gg-rematch:'.$id);
         if((int)$conn->execute_query('SELECT GET_LOCK(?,5) AS acquired',[$lock])->fetch_assoc()['acquired']!==1)fail(409,'Eine neue Runde wird bereits erstellt.');
         try{
-            $story=find_story($conn,$id);$new=(int)($story['next_round_id']??0);
+            $story=find_story($conn,$id);if(!authorized($story,'admin'))fail(403,'Verwaltungszugang erforderlich.');$new=(int)($story['next_round_id']??0);
             if(!$new){
                 rate_limit($conn,'create',10);$admin=bin2hex(random_bytes(32));
                 $new=round_create($conn,['title'=>random_story_title(),'participant'=>'','private'=>true,'size'=>(int)$story['sentences_per_turn'],'finish'=>(bool)$story['participant_finish'],'pixabay'=>false,'mode'=>$story['play_mode'],'slots'=>(int)$story['round_slots'],'game'=>game_mode($story),'max'=>$story['max_sentences'],'every'=>(int)$story['decision_every'],'deck'=>$story['prompt_deck'],'titles'=>(bool)$story['title_round_enabled'],'name'=>'Person 1'],$admin,true,round_players($conn,$id),$id);
@@ -159,7 +159,7 @@ page_start($authorized ? 'Verwaltung: ' . $story['title'] : 'Geschichte verwalte
 <div class="admin-stats"><div><span>Status</span><strong><?= escape(status_label(story_phase($story))) ?></strong></div><div><span>Sichtbarkeit</span><strong><?= $story['is_private']?'Privat':'Öffentlich' ?></strong></div><div><span>Gespeicherte Sätze</span><strong><?= contribution_count($conn,$id) ?></strong></div></div>
 <p>Spielvariante: <strong><?= escape(game_modes()[game_mode($story)][0]) ?></strong><?php if(game_mode($story)==='decision'): ?> · <?= game_vote_target($story) ?> Stimmen je Entscheidung<?php endif; ?></p><p><?= local_mode($story) ? 'Ein gemeinsames Gerät · '.(int)$story['local_count'].' Personen' : 'Mehrere Geräte · Online-Multiplayer' ?></p>
 <p><?= link_round($story)?'Mitspielen über den Einladungslink.':(no_participation_password($story) ? ($story['is_private'] ? 'Der geheime Link gewährt Zugang. Teile ihn nur mit eingeladenen Personen.' : 'Teilnahme ohne Passwort möglich.') : 'Teile den Link und das Teilnahme-Passwort getrennt.') ?></p>
-<div class="inline-actions"><a class="button" href="<?= escape(story_url($id)) ?>">Zur Schreibseite →</a><button type="button" class="button secondary" data-share-invite data-copy-link="<?= escape(share_story_url($story)) ?>" hidden>Mitspielende einladen</button></div><p class="hint copy-feedback" role="status"></p>
+<div class="inline-actions"><a class="button" href="<?= escape(link_round($story)?story_url($id):share_story_url($story)) ?>">Zur Schreibseite →</a><button type="button" class="button secondary" data-share-invite data-copy-link="<?= escape(share_story_url($story)) ?>" hidden>Mitspielende einladen</button></div><p class="hint copy-feedback" role="status"></p>
 </section>
 <?php if (story_phase($story)==='titles'): ?><section class="panel"><h2>Titelrunde läuft</h2><p>Der Volltext bleibt bis zur letzten Titelabgabe verborgen.</p></section><?php endif; ?>
 <?php if (story_revealed($story) && !$story['is_private'] && $story['use_pixabay']): ?><form method="post" class="panel" action="<?= escape(story_url($id,true)) ?>"><?php csrf_field(); ?><input type="hidden" name="action" value="refresh_image"><h2>Illustration</h2><p class="hint">Pixabay-Bild anhand des Geschichtentextes erneut suchen.</p><button type="submit" class="secondary">Bild suchen / aktualisieren</button></form><?php endif; ?>

@@ -74,4 +74,4 @@ window.GGTurnEditor={split(text,valid){
  if(match){form.elements.recovery.value=match[1];form.hidden=false;history.replaceState(null,'',location.pathname+location.search);}
 })();
 
-if(location.hash==='#delete-story'){const details=document.getElementById('delete-story');if(details)details.open=true;}
+if(typeof location!=='undefined'&&location.hash==='#delete-story'){const details=document.getElementById('delete-story');if(details)details.open=true;}

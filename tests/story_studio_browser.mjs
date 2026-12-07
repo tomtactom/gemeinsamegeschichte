@@ -17,6 +17,7 @@ try{
         assert.equal(await page.locator('#random-title .story-art').evaluate(el=>el.getAnimations().length),0);
         assert.equal(await page.locator('.creation-intro .story-art').evaluate(el=>el.complete&&el.naturalWidth>0),true);
         assert.equal(await page.locator('#round-slots').inputValue(),'2');
+        assert.equal(await page.locator('#create-story-form input[type=password]').count(),0);
         assert.equal(await page.locator('.mode-disclosure').getAttribute('open'),null);
         assert.equal(await page.locator('.quick-advanced').getAttribute('open'),null);
         assert.equal(await page.locator('#preview-game').textContent(),'Stille Post');
@@ -124,8 +125,12 @@ try{
     await host.locator('#player-name').fill('Mika');await host.locator('#title').fill('Gemeinsames Finale Browser');
     await host.locator('.quick-advanced>summary').click();await host.locator('#rounds').fill('1');await host.locator('#create-submit').click();
     await host.locator('#round-lobby').waitFor();
-    const invitation=await host.locator('#round-lobby [data-copy-link]').getAttribute('data-copy-link');
+    const identity=(await hostContext.cookies()).find(c=>c.name==='gg_player_v1');assert(identity&&identity.httpOnly&&identity.sameSite==='Lax'&&identity.expires>Date.now()/1000+86400);
+    assert(!(await hostContext.cookies()).some(c=>c.name==='gg_reading_v1'||c.name==='gg_speed_v1'));
+    await hostContext.clearCookies({name:'gemeinsamegeschichte_session'});await host.reload();await host.locator('#round-lobby [data-share-invite]').waitFor();
+    const invitation=await host.locator('#round-lobby [data-share-invite]').getAttribute('data-copy-link');
     await guest.goto(new URL(invitation,host.url()).href);await guest.locator('#cookie-reject').click();await guest.locator('#join-name').fill('Alex');await guest.getByRole('button',{name:'Mitspielen',exact:true}).click();
+    await guestContext.clearCookies({name:'gemeinsamegeschichte_session'});await guest.reload();await guest.locator('#lobby-players').waitFor();assert.equal(await guest.locator('#join-name').count(),0);
     await host.locator('#lobby-start').click();await host.locator('#free-turn').fill('Ein Toaster sprach. Er bat um Urlaub!');
     await host.locator('#turn-submit').click();
     await guest.locator('#free-turn').waitFor({state:'visible'});await guest.locator('#free-turn').fill('Der Koffer war gepackt. Alle staunten!');

@@ -3,6 +3,10 @@ import http.cookiejar, urllib.request, urllib.parse, urllib.error, json, re, io,
 from xml.etree import ElementTree
 BASE='http://127.0.0.1:8080/'
 def browser(): return urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
+def jar(client):return next(h.cookiejar for h in client.handlers if isinstance(h,urllib.request.HTTPCookieProcessor))
+def expire_session(client):
+    for cookie in list(jar(client)):
+        if cookie.name=='gemeinsamegeschichte_session':jar(client).clear(cookie.domain,cookie.path,cookie.name)
 def raw(client,path,data=None,expected=200):
     try: r=client.open(BASE+path,data=None if data is None else urllib.parse.urlencode(data).encode(),timeout=10)
     except urllib.error.HTTPError as e:r=e
@@ -116,3 +120,56 @@ post(a,path,p,409,action='round_skip',expected_seat='1',expected_turn='0',expect
 add(a,path,get(a,path),sentence='Ein Brief lag dort.',sentence2='Er öffnete ihn.')
 post(a,path,get(a,path),409,action='add',version=str(state(a,path)['version']),sentence='Mein Entwurf bleibt.',sentence2='Noch ein Satz.')
 print('Skip revision prevents replay after full rotation; waiting draft rejected safely')
+
+# Passwordless access is scoped to the round; the persistent browser token is separate from PHP sessions.
+owner,path,page=create('classic',slots=2,rounds=1)
+assert 'name="admin_password"' not in get(owner,'create_story.php')
+assert 'name="participation_password"' not in get(owner,'create_story.php')
+backup=html.unescape(re.search(r'<code>([^<]+#recover=[a-f0-9]{64})</code>',page).group(1))
+recovery=backup.split('#recover=')[1]
+link=invite(page);assert recovery not in link
+guest=browser();outsider=browser()
+raw(outsider,path+'&view=state',expected=403)
+guest_page,guest_url,_=raw(guest,link)
+assert 'key=' not in guest_url and b'id="round-lobby"' in guest_page
+post(guest,path,guest_page.decode(),action='round_join',player_name='Alex')
+for client in [owner,guest]:
+    token=next(c for c in jar(client) if c.name=='gg_player_v1')
+    assert token.expires>time.time()+86400 and token.has_nonstandard_attr('HttpOnly')
+    expire_session(client)
+assert state(owner,path)['round']['players'][0]['name']=='Mika'
+assert state(guest,path)['round']['players'][1]['name']=='Alex'
+assert 'Meine Spielrunden' in get(owner,'index.php') and 'Meine Spielrunden' in get(guest,'index.php')
+assert 'Schnellrunde classic' not in get(outsider,'index.php') or 'Meine Spielrunden' not in get(outsider,'index.php')
+admin=path.replace('story.php','admin.php')
+post(guest,admin,get(guest,admin),403,action='delete_story',confirm_delete='1')
+post(owner,admin,get(owner,admin),422,action='delete_story')
+post(owner,path,get(owner,path),action='round_start')
+add(owner,path,get(owner,path),sentence='Ein Brief lag dort.',sentence2='Er öffnete ihn.')
+expire_session(guest)
+assert state(guest,path)['canSubmit']
+add(guest,path,get(guest,path),sentence='Darin lag eine Karte.',sentence2='Alle lachten!')
+assert state(owner,path)['status']=='completed'
+# The private backup restores administration only. The invite does not grant deletion.
+new_owner=browser()
+post(new_owner,admin,get(new_owner,admin),action='recover_owner',recovery=recovery)
+post(owner,admin,get(owner,admin),403,action='delete_story',confirm_delete='1')
+post(outsider,admin,get(outsider,admin),403,action='recover_owner',recovery=recovery)
+expire_session(new_owner)
+assert 'Geschichte löschen' in get(new_owner,admin)
+post(new_owner,admin,get(new_owner,admin),action='delete_story',confirm_delete='1')
+for client in [owner,guest,new_owner,outsider]:
+    raw(client,path+'&view=state',expected=404)
+print('Passwordless identity, invitation-only access, PHP session recovery, separated ownership, one-time backup and confirmed deletion passed')
+# Public new rounds are discoverable, but not writable by anonymous visitors.
+owner=browser();p=get(owner,'create_story.php')
+p,url=post(owner,'create_story.php',p,quick_round='1',title='Öffentlich mit Einladungslink',play_mode='remote',round_slots='2',rounds='1',is_private='0')
+path=url.split('/')[-1];link=invite(p);guest=browser();outsider=browser()
+raw(outsider,path+'&view=state',expected=403)
+post(outsider,path,get(outsider,'create_story.php'),403,action='round_join',player_name='Fremd')
+post(guest,path,get(guest,link),action='round_join',player_name='Alex')
+post(owner,path,get(owner,path),action='round_start')
+add(owner,path,get(owner,path),sentence='Hallo Welt.',sentence2='Ein Brief kam an.')
+add(guest,path,get(guest,path),sentence='Er öffnete den Brief.',sentence2='Alle lachten!')
+assert state(outsider,path)['status']=='completed' and not state(outsider,path)['canSubmit']
+print('Public finale is readable without granting public multiplayer access')

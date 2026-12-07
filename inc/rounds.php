@@ -27,6 +27,7 @@ function random_story_title():string{$titles=['Ein ganz normaler Dienstag','Das 
 function round_create(mysqli $db,array $s,string $admin,bool $remember,array $roster=[],?int $parent=null):int{
  remember_player();$owner=writer_key();
  $db->begin_transaction();try{
+ if($parent!==null){$previous=find_story($db,$parent,true);if(!authorized($previous,'admin')){$db->rollback();fail(403,'Verwaltungszugang erforderlich.');}}
  $db->execute_query('INSERT INTO stories (title,participation_password_hash,admin_password_hash,is_private,sentences_per_turn,participant_finish,use_pixabay,play_mode,local_count,access_key,game_mode,game_seed,decision_quorum,round_slots,round_started,max_sentences,decision_every,prompt_deck,title_round_enabled) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,0,?,?,?,?)',[$s['title'],$s['participant']===''?'':hash_story_password($s['participant']),hash_story_password($admin),(int)$s['private'],(int)$s['size'],(int)$s['finish'],(int)$s['pixabay'],$s['mode'],(int)$s['slots'],$s['private']&&$s['participant']===''?bin2hex(random_bytes(32)):null,$s['game'],bin2hex(random_bytes(32)),(int)$s['slots'],(int)$s['slots'],$s['max'],(int)$s['every'],$s['deck'],(int)$s['titles']]);
  $id=(int)$db->insert_id;
  $db->execute_query('UPDATE stories SET owner_writer=?,access_key=?,participation_password_hash=\'\' WHERE id=?',[$owner,bin2hex(random_bytes(32)),$id]);
