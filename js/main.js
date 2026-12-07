@@ -76,9 +76,9 @@ if (live) {
         const message = transitionPending?'Die Spielphase hat gewechselt. Kopiere bei Bedarf deinen Entwurf und öffne dann die nächste Runde.':authLost ? 'Deine Anmeldung ist abgelaufen. Öffne die Geschichte erneut.' :
             currentStatus === 'completed' ? 'Die Geschichte ist fertig. Du kannst sie jetzt lesen.' :
             currentStatus === 'locked' ? 'Die Geschichte ist pausiert.' :
-            waiting ? 'Eine andere Person ist jetzt an der Reihe.' :
+            waiting ? 'Du bist gleich wieder dran.' :
             sending ? 'Deine Sätze werden gespeichert …' : stale ? 'Ein neuer Hinweis ist verfügbar.' :
-            allowed ? 'Du bist dran. Schreibe deinen Zug.' : 'Zum Schreiben erneut anmelden.';
+            allowed ? 'Du bist dran.' : 'Zum Schreiben erneut anmelden.';
         if (turnStatus.textContent !== message) turnStatus.textContent = message;
     }
     document.getElementById('copy-draft')?.addEventListener('click',async()=>{
@@ -393,8 +393,6 @@ if(chapterNav&&'IntersectionObserver' in window){
 }
 
 /* Native details remain usable without JavaScript; keep only one hint open. */
-document.querySelectorAll('.info-tip').forEach(tip=>{
-    tip.addEventListener('toggle',()=>{if(tip.open)document.querySelectorAll('.info-tip[open]').forEach(other=>{if(other!==tip)other.open=false;});});
-});
+document.addEventListener('toggle',event=>{const tip=event.target;if(tip.matches?.('.info-tip[open]'))document.querySelectorAll('.info-tip[open]').forEach(other=>{if(other!==tip)other.open=false;});},true);
 document.addEventListener('click',event=>{document.querySelectorAll('.info-tip[open]').forEach(tip=>{if(!tip.contains(event.target))tip.open=false;});});
 document.addEventListener('keydown',event=>{if(event.key!=='Escape')return;const tip=document.querySelector('.info-tip[open]');if(tip){tip.open=false;tip.querySelector('summary').focus();event.stopPropagation();}});

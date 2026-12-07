@@ -90,6 +90,9 @@ try{
     await page.locator('[name=player_1]').fill('Nora');await page.locator('[name=player_2]').fill('Kim');
     await page.getByRole('button',{name:'Erste Runde starten'}).click();
     await page.getByRole('button',{name:/Ich bin Nora/}).click();
+    assert.equal(await page.locator('.studio-workspace').evaluate(el=>getComputedStyle(el).gridTemplateColumns.split(' ').length),1);
+    assert.equal(await page.locator('.turn-options').getAttribute('open'),null);
+    assert.equal(await page.locator('.round-menu').getAttribute('open'),null);
     await page.locator('#free-turn').fill('Was war das? Ein Pinguin stand an der Tür!');
     assert.equal(await page.locator('#turn-submit').isEnabled(),true);
     assert.equal(await page.locator('#sentence').inputValue(),'Was war das?');

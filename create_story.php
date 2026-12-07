@@ -65,10 +65,9 @@ page_start('Neue Geschichte erstellen',['index'=>true,'path'=>'create_story.php'
 <div class="field-heading"><label for="title">Titel <span class="optional">(optional)</span></label><?php info_tip('Titel','Ohne Titel wird eine zufällige Idee ausgewählt.'); ?></div>
 <div class="title-input"><input id="title" name="title" maxlength="255" placeholder="Ein ganz normaler Dienstag …" value="<?= escape($title) ?>"><button id="random-title" class="secondary action-icon" type="button" aria-label="Titel würfeln" title="Titel würfeln" hidden><span aria-hidden="true">⚄</span></button></div>
 </div>
-<fieldset class="setup-group"><legend>Wie spielt ihr?</legend>
+<div class="setup-group"><div class="field-heading"><span class="field-label">Wie spielt ihr?</span><?php info_tip('Spielumgebung','An einem Gerät reicht ihr das Handy weiter. Online erhält jede Person einen Einladungslink.'); ?></div><fieldset class="environment-options"><legend class="sr-only">Wie spielt ihr?</legend>
 <div class="visibility-options play-options"><label class="choice"><input type="radio" name="play_mode" value="local" <?= $mode==='local'?'checked':'' ?>><span><strong>Ein Gerät</strong></span></label><label class="choice"><input type="radio" name="play_mode" value="remote" <?= $mode==='remote'?'checked':'' ?>><span><strong>Online</strong></span></label></div>
-<?php info_tip('Spielumgebung','An einem Gerät reicht ihr das Handy weiter. Online erhält jede Person einen Einladungslink.'); ?>
-</fieldset>
+</fieldset></div>
 <div class="setup-group setup-count"><label for="round-slots">Personen</label><div class="numeric-control"><button class="action-icon" type="button" data-step="-1" aria-label="Eine Person weniger" hidden>−</button><input id="round-slots" name="round_slots" type="number" inputmode="numeric" min="2" max="20" required value="<?= escape($slots??2) ?>"><button class="action-icon" type="button" data-step="1" aria-label="Eine Person mehr" hidden>+</button></div></div>
 <div id="round-name" class="setup-group" <?= $mode==='remote'?'':'hidden' ?>><label for="player-name">Dein Spielname <span class="optional">(optional)</span></label><input id="player-name" name="player_name" maxlength="40" placeholder="Person 1" value="<?= escape($name??'') ?>"></div>
 <details class="mode-disclosure" <?= $game!=='classic'?'open':'' ?>><summary><span>Spielvariante</span><strong id="preview-game"><?= escape(game_modes()[$game][0]??'Stille Post') ?></strong></summary>
