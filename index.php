@@ -8,7 +8,7 @@ $result = $conn->query("SELECT id, title, play_mode, game_mode, sentences_per_tu
 page_start('Gemeinsam Geschichten schreiben',['index'=>true,'path'=>'index.php','description'=>'Das kreative Multiplayer-Schreibspiel: Schreibt gemeinsam Satz für Satz, gebt eigene Titel ab und entdeckt die fertige Geschichte. Am selben Gerät oder online.']);
 ?>
 <section class="hero landing-hero">
-<div><h1>Gemeinsam Geschichten schreiben</h1><p class="lede">Schreibt abwechselnd zwei Sätze. Jede Person sieht nur den letzten. Am Ende lest ihr die ganze Geschichte.</p><div class="hero-actions"><a class="button" href="create_story.php">Losspielen <span aria-hidden="true">→</span></a><a class="quiet-link" href="#stories">Geschichten lesen</a></div><a class="hero-help" href="how-to.php">Spielregeln ansehen</a></div>
+<div><h1>Gemeinsam Geschichten schreiben</h1><p class="lede">Bei Stille Post schreibt ihr abwechselnd zwei Sätze. Jede Person sieht nur den letzten. Im Finale lest ihr die ganze Geschichte.</p><div class="hero-actions"><a class="button" href="create_story.php">Losspielen <span aria-hidden="true">→</span></a><a class="quiet-link" href="#stories">Geschichten lesen</a></div><a class="hero-help" href="how-to.php">Spielregeln ansehen</a></div>
 <div class="hero-stage illustrated-hero"><?php story_art('book','large'); ?><button type="button" class="art-discovery" id="wax-seal" aria-label="Kleine Geschichte entdecken" title="Kleine Geschichte entdecken"><?php story_art('envelope','icon'); ?></button></div>
 </section>
 <div class="section-heading library-heading" id="stories"><div><h2>Öffentliche Geschichten</h2></div><span class="library-count"><?= $result->num_rows ?> Geschichten</span></div>

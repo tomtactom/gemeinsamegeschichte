@@ -107,7 +107,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 $authorized = authorized($story, 'admin');
 page_start($authorized ? 'Verwaltung: ' . $story['title'] : 'Geschichte verwalten');
 ?>
-<div class="page-intro"><p class="eyebrow">Geschichtenverwaltung</p><h1><?= escape($authorized ? $story['title'] : 'Geschichte verwalten') ?></h1></div>
+<div class="page-intro art-heading"><div><p class="eyebrow">Rundenverwaltung</p><h1><?= escape($authorized ? $story['title'] : 'Geschichte verwalten') ?></h1></div><?php story_art('admin','small'); ?></div>
 <?php error_notice($error); ?>
 <?php if (!$authorized): ?>
 <form method="post" action="<?= escape(story_url($id, true)) ?>" class="panel">

@@ -140,7 +140,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 page_start('Einrichtungsassistent');
 ?>
 <div class="setup-shell">
-<h1>Gemeinsame Geschichte einrichten</h1>
+<div class="art-heading"><h1>Gemeinsame Geschichte einrichten</h1><?php story_art('admin','small'); ?></div>
 <p>Der Assistent verbindet die Website mit deiner Datenbank und richtet die Tabellen automatisch ein.</p>
 <?php error_notice($error); ?>
 <section class="panel">
