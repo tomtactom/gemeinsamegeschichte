@@ -98,6 +98,9 @@ function finale_preferences_state(mysqli $db,array $story):array{
  $rows=$db->execute_query('SELECT kind,COUNT(*) AS submitted, SUM(choice=1) AS approved FROM finale_preferences WHERE story_id=? GROUP BY kind',[$id])->fetch_all(MYSQLI_ASSOC);
  $state=['total'=>$total,'revision'=>(int)$story['consent_revision'],'public'=>!$story['is_private'],'cover'=>(bool)$story['use_pixabay'],'publication'=>['submitted'=>0,'approved'=>0],'coverVote'=>['submitted'=>0,'approved'=>0]];
  foreach($rows as $row){$key=$row['kind']==='publication'?'publication':'coverVote';$state[$key]=['submitted'=>(int)$row['submitted'],'approved'=>(int)$row['approved']];}
+ $eligible=finale_preference_seats($db,$story);
+ $state['own']=[];
+ foreach($eligible as $p){$seat=(int)$p['seat'];$values=['publication'=>0,'cover'=>0];foreach($db->execute_query('SELECT kind,choice FROM finale_preferences WHERE story_id=? AND seat=?',[$id,$seat]) as $row)$values[$row['kind']]=(int)$row['choice'];$state['own'][(string)$seat]=$values;}
  return $state;
 }
 function finale_preference_vote(mysqli $db,int $id):void{

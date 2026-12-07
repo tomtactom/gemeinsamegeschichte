@@ -178,11 +178,14 @@ def vote(client,path,**kw):return post(client,path,get(client,path),action='fina
 assert 'Öffentlich mit Einladungslink' not in get(outsider,'index.php')
 assert 'id="finale-preferences"' in get(owner,path)
 assert prefs(owner,path)['total']==2 and not prefs(owner,path)['public'] and not prefs(owner,path)['cover']
+assert len(prefs(owner,path)['own'])==1 and len(prefs(guest,path)['own'])==1
 post(outsider,path,get(outsider,'create_story.php'),403,action='finale_preferences',publication='1',cover='1')
 post(owner,path,get(owner,path),403,action='cover_refresh')
 vote(owner,path,publication='1',cover='1')
 vote(owner,path,publication='1',cover='1')
 assert prefs(owner,path)['publication']['submitted']==1 and not prefs(owner,path)['public']
+assert list(prefs(owner,path)['own'].values())[0]['publication']==1
+assert list(prefs(guest,path)['own'].values())[0]['publication']==0
 vote(guest,path,publication='0',cover='1')
 assert not prefs(guest,path)['public'] and prefs(guest,path)['cover']
 assert 'id="share-story"' not in get(owner,path)

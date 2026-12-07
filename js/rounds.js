@@ -81,18 +81,44 @@ if(typeof location!=='undefined'&&location.hash==='#delete-story'){const details
  const badge=document.getElementById('publication-badge'),pub=document.getElementById('publication-progress'),cover=document.getElementById('cover-progress'),refresh=document.getElementById('preferences-refresh');
  let timer,busy=false,failed=0;
  const schedule=()=>{clearTimeout(timer);if(!document.hidden&&navigator.onLine)timer=setTimeout(poll,failed?15000:6000);};
+ const render=state=>{
+  panel.dataset.currentCover=state.cover?'1':'0';
+  badge.textContent=state.public?'Öffentlich':'Privat';
+  pub.textContent=state.publication.approved+' von '+state.total+' für öffentlich';
+  cover.textContent=state.cover?'Pixabay aktiv':state.coverVote.approved+' von '+state.total+' für Pixabay';
+  for(const form of panel.querySelectorAll('.finale-choice-row')){
+   const own=state.own?.[form.elements.seat.value];if(!own)continue;
+   for(const button of form.querySelectorAll('.finale-choice')){
+    const on=own[button.name]===1;button.value=on?'0':'1';button.setAttribute('aria-pressed',String(on));button.classList.toggle('is-on',on);
+   }
+  }
+  const changed=(panel.dataset.public==='1')!==state.public||(panel.dataset.cover==='1')!==state.cover;
+  if(changed){
+   // Reload only after an explicit vote, or show an optional refresh for changes from other devices.
+   // Preserve the reader's position and any unrelated draft while polling.
+   refresh.hidden=false;
+   if(!state.public){const share=document.getElementById('share-story');if(share)share.hidden=true;const fallback=document.getElementById('share-fallback');if(fallback)fallback.hidden=true;}
+   if(!state.cover){const status=document.getElementById('cover-status');if(status)status.hidden=true;const img=document.getElementById('reading-cover-image');if(img&&img.getAttribute('src')!==img.dataset.fallback)img.src=img.dataset.fallback;const credit=document.getElementById('cover-credit');if(credit)credit.textContent='Lokale Themenillustration';}
+  }else refresh.hidden=true;
+  return changed;
+ };
  async function poll(){if(busy||document.hidden||!navigator.onLine){schedule();return;}busy=true;try{
  const r=await fetch(panel.dataset.url,{credentials:'same-origin',cache:'no-store',signal:AbortSignal.timeout(8000)});
- if(r.status===403||r.status===404){location.reload();return;}if(!r.ok)throw Error();const state=await r.json();failed=0;
- panel.dataset.currentCover=state.cover?'1':'0';badge.textContent=state.public?'Öffentlich':'Privat';
- pub.textContent=state.public?'Alle haben der Veröffentlichung zugestimmt.':state.publication.submitted===state.total?'Die Geschichte bleibt privat.':state.publication.submitted+' von '+state.total+' Entscheidungen zur Veröffentlichung';
- cover.textContent=state.cover?'Pixabay-Cover freigegeben':state.coverVote.submitted===state.total?'Lokales Cover bleibt aktiv.':state.coverVote.submitted+' von '+state.total+' Entscheidungen zum Cover';
- if((panel.dataset.public==='1')!==state.public||(panel.dataset.cover==='1')!==state.cover){
-  refresh.hidden=false;
-  if(!state.public){const share=document.getElementById('share-story');if(share)share.hidden=true;const fallback=document.getElementById('share-fallback');if(fallback)fallback.hidden=true;}
-  if(!state.cover){const status=document.getElementById('cover-status');if(status)status.hidden=true;const img=document.getElementById('reading-cover-image');if(img&&img.getAttribute('src')!==img.dataset.fallback)img.src=img.dataset.fallback;const credit=document.getElementById('cover-credit');if(credit)credit.textContent='Lokale Themenillustration';}
- }
+ if(r.status===403||r.status===404){location.reload();return;}if(!r.ok)throw Error();render(await r.json());failed=0;
  }catch{failed++;}finally{busy=false;schedule();}}
+ for(const form of panel.querySelectorAll('.finale-choice-row')){
+  form.addEventListener('submit',async e=>{
+   const button=e.submitter;if(!button?.classList.contains('finale-choice'))return;
+   e.preventDefault();if(busy)return;
+   busy=true;clearTimeout(timer);
+   const fields=new URLSearchParams(new FormData(form));fields.set(button.name,button.value);fields.set('format','json');
+   const buttons=panel.querySelectorAll('.finale-choice');buttons.forEach(b=>b.disabled=true);
+   try{
+    const r=await fetch(form.action,{method:'POST',credentials:'same-origin',body:fields,signal:AbortSignal.timeout(10000)});
+    if(!r.ok)throw Error();const state=await r.json();failed=0;
+    if(render(state)){location.hash='finale-preferences';location.reload();return;}
+   }catch{failed++;refresh.hidden=false;}finally{busy=false;buttons.forEach(b=>b.disabled=false);schedule();}
+  });
+ }
  document.addEventListener('visibilitychange',()=>{if(document.hidden)clearTimeout(timer);else poll();});window.addEventListener('online',poll);window.addEventListener('offline',()=>clearTimeout(timer));schedule();
- if(location.hash==='#finale-preferences')panel.open=true;
 })();
