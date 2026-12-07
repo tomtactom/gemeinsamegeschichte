@@ -3,7 +3,7 @@
 // story responses, authentication, invitation links, drafts, or audio.
 const ROOT = new URL('./', self.location.href);
 const PREFIX = 'gemeinsamegeschichte-static:'+ROOT.pathname+':';
-const CACHE = PREFIX+'v2026-12-07-18';
+const CACHE = PREFIX+'v2026-12-07-19';
 const ASSETS = ['offline.html','css/styles.css','js/main.js','js/pwa.js','manifest.webmanifest','assets/icon.svg','assets/icon-192.png','assets/icon-512.png','assets/icon-180.png','assets/icon-16.png','assets/icon-32.png','assets/icon-48.png','assets/icon-96.png','assets/icon-144.png','assets/icon-256.png','assets/safari-pinned-tab.svg','favicon.ico','browserconfig.xml','js/experience.js','js/player.js','js/guide.js','js/story-studio.js','css/story-studio.css','css/game-modes.css','js/game-modes.js','css/preferences.css','js/preferences.js','js/rounds.js','css/story-art.css','js/story-art.js','assets/story-art/book.svg','assets/story-art/new-round.svg','assets/story-art/envelope.svg','assets/story-art/clue.svg','assets/story-art/lobby.svg','assets/story-art/decision.svg','assets/story-art/reverse.svg','assets/story-art/dice.svg','assets/story-art/mission.svg','assets/story-art/titles.svg','assets/story-art/finale.svg','assets/story-art/guide.svg','assets/story-art/admin.svg','assets/story-art/privacy.svg','assets/story-art/offline.svg','assets/story-art/contact.svg'];
 const PATHS = new Map(ASSETS.map(path=>[new URL(path,ROOT).pathname,new URL(path,ROOT).href]));
 self.addEventListener('install', event=>{

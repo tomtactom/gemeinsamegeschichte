@@ -232,17 +232,26 @@ if (createForm?.elements.participation_password && createForm?.elements.admin_pa
 }
 
 document.querySelectorAll('[data-copy-link]').forEach(button => {
-    if (!navigator.clipboard?.writeText) return;
+    const share=button.hasAttribute('data-share-invite');
     button.hidden = false;
     const feedback = button.parentElement.querySelector('.copy-feedback') ||
         button.parentElement.parentElement.querySelector('.copy-feedback');
+    const setMessage=text=>{if(feedback)feedback.textContent=text;};
+    const fallback=url=>{
+        const details=button.closest('.invite-panel')?.querySelector('.invite-details');
+        if(details){details.open=true;const input=details.querySelector('input');input.focus();input.select();}
+        setMessage('Einladungslink: '+url);
+    };
     button.addEventListener('click', async () => {
-        try {
-            await navigator.clipboard.writeText(new URL(button.dataset.copyLink, location.href).href);
-            feedback.textContent = 'Einladungslink kopiert.';
-        } catch {
-            feedback.textContent = 'Kopieren nicht verfügbar. Öffne die Schreibseite und kopiere ihre Adresse.';
+        const url=new URL(button.dataset.copyLink,location.href).href;
+        if(share&&typeof navigator.share==='function'){
+            try{await navigator.share({title:'Gemeinsame Geschichte',text:'Spiel mit uns!',url});return;}
+            catch(e){if(e.name==='AbortError')return;}
         }
+        try {
+            await navigator.clipboard.writeText(url);
+            setMessage('Einladungslink kopiert.');
+        } catch {fallback(url);}
     });
 });
 const filter = document.getElementById('story-filter');
