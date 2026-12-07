@@ -161,7 +161,7 @@ post(new_owner,admin,get(new_owner,admin),action='delete_story',confirm_delete='
 for client in [owner,guest,new_owner,outsider]:
     raw(client,path+'&view=state',expected=404)
 print('Passwordless identity, invitation-only access, PHP session recovery, separated ownership, one-time backup and confirmed deletion passed')
-# Public new rounds are discoverable, but not writable by anonymous visitors.
+# New rounds ignore legacy visibility flags; only unanimous finale consent can publish.
 owner=browser();p=get(owner,'create_story.php')
 p,url=post(owner,'create_story.php',p,quick_round='1',title='Öffentlich mit Einladungslink',play_mode='remote',round_slots='2',rounds='1',is_private='0')
 path=url.split('/')[-1];link=invite(p);guest=browser();outsider=browser()
@@ -171,5 +171,46 @@ post(guest,path,get(guest,link),action='round_join',player_name='Alex')
 post(owner,path,get(owner,path),action='round_start')
 add(owner,path,get(owner,path),sentence='Hallo Welt.',sentence2='Ein Brief kam an.')
 add(guest,path,get(guest,path),sentence='Er öffnete den Brief.',sentence2='Alle lachten!')
+raw(outsider,path+'&view=state',expected=403)
+def prefs(client,path):return json.loads(get(client,path+'&view=preferences_state'))
+def vote(client,path,**kw):return post(client,path,get(client,path),action='finale_preferences',**kw)[0]
+assert 'Öffentlich mit Einladungslink' not in get(outsider,'index.php')
+assert 'id="finale-preferences"' in get(owner,path)
+assert prefs(owner,path)['total']==2 and not prefs(owner,path)['public'] and not prefs(owner,path)['cover']
+post(outsider,path,get(outsider,path),403,action='finale_preferences',publication='1',cover='1')
+post(owner,path,get(owner,path),403,action='cover_refresh')
+vote(owner,path,publication='1',cover='1')
+vote(owner,path,publication='1',cover='1')
+assert prefs(owner,path)['publication']['submitted']==1 and not prefs(owner,path)['public']
+vote(guest,path,publication='0',cover='1')
+assert not prefs(guest,path)['public'] and prefs(guest,path)['cover']
+assert 'id="share-story"' not in get(owner,path)
+raw(outsider,path+'&view=image',expected=404)
+assert json.loads(post(owner,path,get(owner,path),action='cover_refresh')[0])['available']==False
+vote(guest,path,publication='1')
+assert prefs(owner,path)['public'] and prefs(owner,path)['cover']
 assert state(outsider,path)['status']=='completed' and not state(outsider,path)['canSubmit']
-print('Public finale is readable without granting public multiplayer access')
+assert 'Öffentlich mit Einladungslink' in get(outsider,'index.php') and 'id="share-story"' in get(outsider,path)
+assert path in get(outsider,'sitemap.php')
+vote(owner,path,publication='0',cover='0')
+assert not prefs(owner,path)['public'] and not prefs(owner,path)['cover']
+raw(outsider,path+'&view=state',expected=403)
+assert 'Öffentlich mit Einladungslink' not in get(outsider,'index.php')
+assert path not in get(outsider,'sitemap.php')
+post(owner,path,get(owner,path),403,action='cover_refresh')
+print('Unanimous, independent publication and cover opt-ins, private image access, duplicate votes and revocation passed')
+
+# Local decisions count each named seat separately.
+owner,path,page=create('classic',local=True,slots=2,rounds=1)
+post(owner,path,page,action='round_start',player_1='Nora',player_2='Kim')
+p=post(owner,path,get(owner,path),action='ready')[0]
+add(owner,path,p,sentence='Es war Nacht.',sentence2='Der Mond leuchtete.')
+p=post(owner,path,get(owner,path),action='ready')[0]
+add(owner,path,p,sentence='Kim sah die Sterne.',sentence2='Die Tür öffnete sich.')
+assert prefs(owner,path)['total']==2
+vote(owner,path,seat='1',publication='1',cover='1')
+assert not prefs(owner,path)['public'] and not prefs(owner,path)['cover']
+post(owner,path,get(owner,path),403,action='finale_preferences',seat='3',publication='1')
+vote(owner,path,seat='2',publication='1',cover='0')
+assert prefs(owner,path)['public'] and not prefs(owner,path)['cover']
+print('Shared-device decisions counted once per named seat')

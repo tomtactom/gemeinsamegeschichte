@@ -186,11 +186,11 @@ function analyze_and_set_background(mysqli $db, int $id, bool $force = false): v
     }
     try {
         $story = find_story($db, $id);
-        if (!$story['use_pixabay'] || !story_revealed($story) || ($story['is_private']&&!finale_preferences_managed($story))) {
+        if (!$story['use_pixabay'] || !story_revealed($story)) {
             return;
         }
         // One automatic lookup per story per six hours, including failed lookups.
-        $db->execute_query('UPDATE stories SET image_attempt_at=? WHERE id=? AND (image_attempt_at<? OR ?=1)',[time(),$id,time()-21600,(int)$force]);
+        $db->execute_query('UPDATE stories SET image_attempt_at=? WHERE id=? AND use_pixabay=1 AND consent_revision=? AND (image_attempt_at<? OR ?=1)',[time(),$id,(int)($story['consent_revision']??0),time()-21600,(int)$force]);
         if ($db->affected_rows!==1) return;
         // Only a fixed, broad theme leaves the server. No user-authored terms or names.
         [,,$themeQuery] = story_theme(story_full_text($db,$id));
@@ -243,7 +243,7 @@ function analyze_and_set_background(mysqli $db, int $id, bool $force = false): v
                 $db->begin_transaction();
                 try{
                     $latest=$db->execute_query('SELECT * FROM stories WHERE id=? FOR UPDATE',[$id])->fetch_assoc();
-                    if($latest&&story_revealed($latest)&&$latest['use_pixabay']&&(int)($latest['consent_revision']??0)===$consentRevision&&(!$latest['is_private']||finale_preferences_managed($latest)))$db->execute_query('INSERT INTO story_images(story_id,mime,image,source_url) VALUES (?,?,?,?) ON DUPLICATE KEY UPDATE mime=VALUES(mime),image=VALUES(image),source_url=VALUES(source_url)',[$id,$mime,$bytes,$candidate['source']]);
+                    if($latest&&story_revealed($latest)&&$latest['use_pixabay']&&(int)($latest['consent_revision']??0)===$consentRevision)$db->execute_query('INSERT INTO story_images(story_id,mime,image,source_url) VALUES (?,?,?,?) ON DUPLICATE KEY UPDATE mime=VALUES(mime),image=VALUES(image),source_url=VALUES(source_url)',[$id,$mime,$bytes,$candidate['source']]);
                     $db->commit();
                 }catch(Throwable $e){$db->rollback();throw $e;}
                 break;

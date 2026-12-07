@@ -50,7 +50,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         session_regenerate_id(true);
         redirect(story_url($id, true));
     } elseif ($action === 'refresh_image') {
-        if (!authorized($story,'admin') || !story_revealed($story) || ($story['is_private']&&!finale_preferences_managed($story)) || !$story['use_pixabay']) fail(403,'Bildsuche nicht verfügbar.');
+        if (!authorized($story,'admin') || !story_revealed($story) || !$story['use_pixabay']) fail(403,'Bildsuche nicht verfügbar.');
         rate_limit($conn,'image-retry:'.$id,5,3600);
         analyze_and_set_background($conn,$id,true);
         redirect(story_url($id,true),story_image_source($conn,$id)?'Ein Pixabay-Bild ist verfügbar.':'Die lokale Illustration bleibt aktiv. Prüfe den Pixabay-Schlüssel im Setup.');
@@ -126,6 +126,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $newlyComplete = $status === 'completed' && $story['status'] !== 'completed';
                 $pending=$newlyComplete?title_round_needed($conn,$id):(int)$story['title_pending'];
                 $conn->execute_query('UPDATE stories SET title = ?, max_sentences = ?, status = ?, title_pending=?, sentences_per_turn=?, participant_finish=?, use_pixabay=?, private_narration=? WHERE id = ?', [$title, $max, $status, $pending, $size, (int)$finish, (int)$pixabay, (int)$privateNarration, $id]);
+                if(!finale_preferences_managed($story)&&$pixabay!==(bool)$story['use_pixabay']){$conn->execute_query('UPDATE stories SET consent_revision=consent_revision+1,image_attempt_at=0 WHERE id=?',[$id]);if(!$pixabay)$conn->execute_query('DELETE FROM story_images WHERE story_id=?',[$id]);}
                 if ($story['is_private'] && !$privateNarration) $conn->execute_query('DELETE FROM story_audio WHERE story_id=?',[$id]);
                 $conn->commit();
             } catch (Throwable $e) {
@@ -163,7 +164,7 @@ page_start($authorized ? 'Verwaltung: ' . $story['title'] : 'Geschichte verwalte
 <div class="inline-actions"><a class="button" href="<?= escape(link_round($story)?story_url($id):share_story_url($story)) ?>">Zur Schreibseite →</a><button type="button" class="button secondary" data-share-invite data-copy-link="<?= escape(share_story_url($story)) ?>" hidden>Mitspielende einladen</button></div><p class="hint copy-feedback" role="status"></p>
 </section>
 <?php if (story_phase($story)==='titles'): ?><section class="panel"><h2>Titelrunde läuft</h2><p>Der Volltext bleibt bis zur letzten Titelabgabe verborgen.</p></section><?php endif; ?>
-<?php if (story_revealed($story) && (!$story['is_private']||finale_preferences_managed($story)) && $story['use_pixabay']): ?><form method="post" class="panel" action="<?= escape(story_url($id,true)) ?>"><?php csrf_field(); ?><input type="hidden" name="action" value="refresh_image"><h2>Illustration</h2><p class="hint">Pixabay-Bild anhand des Geschichtentextes erneut suchen.</p><button type="submit" class="secondary">Bild suchen / aktualisieren</button></form><?php endif; ?>
+<?php if (story_revealed($story) && $story['use_pixabay']): ?><form method="post" class="panel" action="<?= escape(story_url($id,true)) ?>"><?php csrf_field(); ?><input type="hidden" name="action" value="refresh_image"><h2>Illustration</h2><p class="hint">Pixabay-Bild anhand des Geschichtentextes erneut suchen.</p><button type="submit" class="secondary">Bild suchen / aktualisieren</button></form><?php endif; ?>
 <?php if (local_mode($story) && $story['local_device'] !== null): ?>
 <form method="post" class="panel" action="<?= escape(story_url($id,true)) ?>"><?php csrf_field(); ?><input type="hidden" name="action" value="reset_device"><h2>Gemeinsames Gerät wechseln</h2><p class="hint">Bei Geräte- oder Sitzungsverlust kannst du die Bindung aufheben. Beiträge, Reihenfolge und Titelperspektiven bleiben erhalten.</p><button class="action-caution" type="submit" data-confirm="Gerätebindung aufheben?">Gerätebindung aufheben</button></form>
 <?php endif; ?>
@@ -183,7 +184,7 @@ page_start($authorized ? 'Verwaltung: ' . $story['title'] : 'Geschichte verwalte
 <h2>Spielregeln</h2><input type="hidden" name="game_rules" value="1">
 <label for="turn-size">Sätze pro Zug</label><input id="turn-size" name="sentences_per_turn" type="number" min="1" max="20" required value="<?= escape($story['sentences_per_turn']) ?>">
 <label class="check"><input type="checkbox" name="participant_finish" value="1" <?= $story['participant_finish'] ? 'checked' : '' ?>> Teilnehmende dürfen die Geschichte mit ihrem Zug abschließen.</label>
-<?php if(!finale_preferences_managed($story)): ?><label class="check"><input type="checkbox" name="use_pixabay" value="1" <?= $story['use_pixabay'] ? 'checked' : '' ?>> Pixabay-Bild anzeigen / suchen (ältere öffentliche Geschichten).</label><?php else: ?><p class="hint">Veröffentlichung und Pixabay-Cover werden im Finale gemeinsam entschieden.</p><?php endif; ?>
+<?php if(!finale_preferences_managed($story)): ?><label class="check"><input type="checkbox" name="use_pixabay" value="1" <?= $story['use_pixabay'] ? 'checked' : '' ?>> Pixabay-Cover suchen (freiwillig, auch privat). Nur ein allgemeiner Themenbegriff wird übertragen.</label><?php else: ?><p class="hint">Veröffentlichung und Pixabay-Cover werden im Finale gemeinsam entschieden.</p><?php endif; ?>
 <?php if ($story['is_private']): ?><label class="check"><input type="checkbox" name="private_narration" value="1" <?= $story['private_narration']?'checked':'' ?>> Private Geschichte für ElevenLabs-Vorlesen freigeben. Der Text wird beim ausdrücklich bestätigten Vorlesen an ElevenLabs übertragen.</label><?php endif; ?>
 <label for="status">Status</label>
 <select id="status" name="status">

@@ -16,10 +16,17 @@ def field(page,name):return re.search(r'name="'+name+r'" value="([^"]+)"',page).
 def post(client,path,page,expected=200,**fields):
     result,url,_=raw(client,path,{'csrf':csrf(page),**fields},expected)
     return result.decode(),url
+
+def legacy_public_fixture(path):
+    import subprocess
+    sid=int(path.split('story_id=')[1])
+    subprocess.run(['php','-r','require "inc/db_connect.php"; $db=connect_database(); if($db->query("SELECT DATABASE() AS db")->fetch_assoc()["db"]!=="stories_test")exit(2); $db->execute_query("UPDATE stories SET is_private=0,access_key=NULL WHERE id=? AND owner_writer IS NULL",[(int)$argv[1]]);',str(sid)],check=True)
+
 def create(mode,local=False,private=False,quorum=2):
     owner=browser();page=get(owner,'create_story.php')
     _,url=post(owner,'create_story.php',page,title='Modustest '+mode,game_mode=mode,decision_quorum=str(quorum),play_mode='local' if local else 'remote',local_count='2',admin_password='test-admin-123',participant_finish='1',is_private='1' if private else '0')
     path=url.split('/')[-1].replace('admin.php','story.php')
+    if not private: legacy_public_fixture(path)
     return owner,path
 def state(client,path): return json.loads(get(client,path+'&view=state'))
 def add(client,path,page,**kw): return post(client,path,page,action='add',version=field(page,'version'),**kw)[0]

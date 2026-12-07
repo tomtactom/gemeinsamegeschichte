@@ -85,12 +85,12 @@ if(typeof location!=='undefined'&&location.hash==='#delete-story'){const details
  const r=await fetch(panel.dataset.url,{credentials:'same-origin',cache:'no-store',signal:AbortSignal.timeout(8000)});
  if(r.status===403||r.status===404){location.reload();return;}if(!r.ok)throw Error();const state=await r.json();failed=0;
  badge.textContent=state.public?'Öffentlich':'Privat';
- pub.textContent=state.public?'Alle haben der Veröffentlichung zugestimmt.':state.publication.submitted+' von '+state.total+' Entscheidungen zur Veröffentlichung';
- cover.textContent=state.cover?'Pixabay-Cover freigegeben':state.coverVote.submitted+' von '+state.total+' Entscheidungen zum Cover';
+ pub.textContent=state.public?'Alle haben der Veröffentlichung zugestimmt.':state.publication.submitted===state.total?'Die Geschichte bleibt privat.':state.publication.submitted+' von '+state.total+' Entscheidungen zur Veröffentlichung';
+ cover.textContent=state.cover?'Pixabay-Cover freigegeben':state.coverVote.submitted===state.total?'Lokales Cover bleibt aktiv.':state.coverVote.submitted+' von '+state.total+' Entscheidungen zum Cover';
  if((panel.dataset.public==='1')!==state.public||(panel.dataset.cover==='1')!==state.cover){
   refresh.hidden=false;
   if(!state.public){const share=document.getElementById('share-story');if(share)share.hidden=true;const fallback=document.getElementById('share-fallback');if(fallback)fallback.hidden=true;}
-  if(!state.cover){const img=document.getElementById('reading-cover-image');if(img)img.src=img.dataset.fallback;const credit=document.getElementById('cover-credit');if(credit)credit.textContent='Lokale Themenillustration';}
+  if(!state.cover){const img=document.getElementById('reading-cover-image');if(img&&img.getAttribute('src')!==img.dataset.fallback)img.src=img.dataset.fallback;const credit=document.getElementById('cover-credit');if(credit)credit.textContent='Lokale Themenillustration';}
  }
  }catch{failed++;}finally{busy=false;schedule();}}
  document.addEventListener('visibilitychange',()=>{if(document.hidden)clearTimeout(timer);else poll();});window.addEventListener('online',poll);window.addEventListener('offline',()=>clearTimeout(timer));schedule();

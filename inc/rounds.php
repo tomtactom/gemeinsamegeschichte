@@ -114,7 +114,7 @@ function finale_preference_vote(mysqli $db,int $id):void{
   $public=$all&&$state['publication']['approved']===$state['total'];
   $enabled=$all&&$state['coverVote']['approved']===$state['total'];
   $reset=(bool)$story['use_pixabay']!==$enabled;
-  $db->execute_query('UPDATE stories SET is_private=?,use_pixabay=?,consent_revision=consent_revision+1,image_attempt_at=IF(?=1,0,image_attempt_at) WHERE id=?',[(int)!$public,(int)$enabled,(int)$reset,$id]);
+  $db->execute_query('UPDATE stories SET is_private=?,use_pixabay=?,consent_revision=consent_revision+?,image_attempt_at=IF(?=1,0,image_attempt_at) WHERE id=?',[(int)!$public,(int)$enabled,(int)$reset,(int)$reset,$id]);
   if(!$enabled)$db->execute_query('DELETE FROM story_images WHERE story_id=?',[$id]);
   $db->commit();
  }catch(Throwable $e){$db->rollback();throw $e;}

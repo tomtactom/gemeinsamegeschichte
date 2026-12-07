@@ -17,8 +17,8 @@ $db->query("CREATE TABLE sentences (
     id INT AUTO_INCREMENT PRIMARY KEY, story_id INT NOT NULL, sentence TEXT NOT NULL,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, FOREIGN KEY (story_id) REFERENCES stories(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
-$db->execute_query('INSERT INTO stories (title,participation_password_hash,admin_password_hash) VALUES (?,?,?)',
-    ['Migrationstest', password_hash('legacy-participant', PASSWORD_DEFAULT), password_hash('legacy-admin', PASSWORD_DEFAULT)]);
+$db->execute_query('INSERT INTO stories (title,participation_password_hash,admin_password_hash,status) VALUES (?,?,?,?)',
+    ['Migrationstest', password_hash('legacy-participant', PASSWORD_DEFAULT), password_hash('legacy-admin', PASSWORD_DEFAULT),'completed']);
 $id = $db->insert_id;
 $db->execute_query('INSERT INTO sentences (story_id,sentence) VALUES (?,?)', [$id,'Alter Beitrag.']);
 if (schema_ready($db)) {

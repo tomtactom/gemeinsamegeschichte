@@ -37,7 +37,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET' && ($_GET['view'] ?? '') === 'state') {
 }
 if (in_array($_SERVER['REQUEST_METHOD'],['GET','HEAD'],true) && ($_GET['view'] ?? '') === 'image') {
     if (!can_read($story) || !story_revealed($story)) fail(404,'Bild nicht verfügbar.');
-    if ($story['use_pixabay'] && (!$story['is_private']||finale_preferences_managed($story)) && !isset($_GET['fallback'])) {
+    if ($story['use_pixabay'] && !isset($_GET['fallback'])) {
         $image = $conn->execute_query('SELECT mime,image FROM story_images WHERE story_id=?',[$id])->fetch_assoc();
         if ($image && in_array($image['mime'],['image/jpeg','image/png','image/webp'],true) && @getimagesizefromstring($image['image'])) {
             header('Content-Type: '.$image['mime']); echo $image['image']; exit;
@@ -64,7 +64,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         finale_preference_vote($conn,$id);
         redirect(story_url($id).'&preferences=1#finale-preferences','Deine Auswahl wurde gespeichert.');
     } elseif ($action === 'cover_refresh') {
-        if (!can_read($story) || !story_revealed($story) || !$story['use_pixabay'] || ($story['is_private']&&!finale_preferences_managed($story))) fail(403,'Bildsuche nicht verfügbar.');
+        if (!can_read($story) || !story_revealed($story) || !$story['use_pixabay']) fail(403,'Bildsuche nicht verfügbar.');
         rate_limit($conn,'cover-refresh',30,3600);
         session_write_close();
         if (!story_image_source($conn,$id) && (int)$story['image_attempt_at']<time()-21600 && service_setting('STORY_PIXABAY_KEY')!=='') {
@@ -209,6 +209,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         try {
             $locked=find_story($conn,$id,true);
             $phase=story_phase($locked);
+            if($phase==='completed'&&finale_preferences_managed($locked)&&!$locked['is_private']){$conn->rollback();fail(409,'Bei veröffentlichten Geschichten bleiben die Titel unverändert.');}
             if (!can_write($locked) || !in_array($phase,['titles','completed'],true)) { $conn->rollback(); fail(403,'Titelrunde nicht verfügbar.'); }
             $suggestWriter=writer_key();
             if (local_mode($locked)) {
@@ -230,6 +231,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     }
                 } else {
                     $conn->execute_query('INSERT IGNORE INTO title_suggestions(story_id,writer,title) VALUES (?,?,?)',[$id,$suggestWriter,$suggestion]);
+                    if($conn->affected_rows===1&&finale_preferences_managed($locked))$conn->execute_query("DELETE FROM finale_preferences WHERE story_id=? AND kind='publication'",[$id]);
                 }
                 $conn->commit();
                 unset($_SESSION['title_ready'][$id]);
@@ -376,7 +378,7 @@ if($read&&story_revealed($story)){
     $readingRows=story_ordered_rows($conn,$id)->fetch_all(MYSQLI_ASSOC);
     $readingParts=story_parts_from_rows($readingRows);
     $full=implode(' ',$readingParts);
-    if($story['use_pixabay']&&(!$story['is_private']||finale_preferences_managed($story)))$readingImage=story_image_source($conn,$id);
+    if($story['use_pixabay'])$readingImage=story_image_source($conn,$id);
 }
 if(!$story['is_private'] && story_revealed($story) && !isset($_GET['key']) && !isset($_GET['view'])){
     $excerpt=trim(preg_replace('/\s+/u',' ',$full)??'');
@@ -475,7 +477,7 @@ else: ?>
 <div class="cover-title"><span class="cover-edition">Eure Geschichte</span><h2><?= escape($story['title']) ?></h2><p><?= escape($themeLabel) ?> · Gemeinsam geschrieben</p></div>
 </div>
 <div class="cover-credit hint" id="cover-credit"><?php if ($image && ($source=safe_image_url($image['source_url']))!==null): ?><a href="<?= escape($source) ?>" rel="noopener noreferrer">Bildquelle: Pixabay</a><?php else: ?><?= $image?'Pixabay-Illustration':'Lokale Themenillustration' ?><?php endif; ?></div>
-<?php if ((!$story['is_private']||finale_preferences_managed($story)) && $story['use_pixabay'] && !$image && (int)$story['image_attempt_at']<time()-21600 && service_setting('STORY_PIXABAY_KEY')!=='' && function_exists('curl_init')): ?>
+<?php if ($story['use_pixabay'] && !$image && (int)$story['image_attempt_at']<time()-21600 && service_setting('STORY_PIXABAY_KEY')!=='' && function_exists('curl_init')): ?>
 <div id="cover-upgrade" data-url="<?= escape(story_url($id)) ?>" data-csrf="<?= escape($_SESSION['csrf']) ?>" hidden></div>
 <?php endif; ?>
 <section class="reading-player" id="speech-player" aria-label="Geschichte anhören" data-url="<?= escape(story_url($id)) ?>" data-parts="<?= $audioParts ?>" data-private="<?= $story['is_private']?'1':'0' ?>" data-state="idle">
@@ -509,13 +511,13 @@ else: ?>
 <p class="hint">Der ursprüngliche Titel bleibt erhalten. Mitwirkende können ihre eigene Interpretation ergänzen.</p>
 <?php $titles = $conn->execute_query('SELECT title,writer FROM title_suggestions WHERE story_id=? ORDER BY title',[$id]); $own=''; $byWriter=[]; ?>
 <div class="title-suggestions"><?php while ($entry=$titles->fetch_assoc()): $byWriter[$entry['writer']]=$entry['title']; if ($entry['writer']===writer_key()) $own=$entry['title']; ?><p><?= escape($entry['title']) ?></p><?php endwhile; ?></div>
-<?php if ($write && local_mode($story) && local_device_matches($story)): ?>
+<?php if ($write && (!finale_preferences_managed($story)||$story['is_private']) && local_mode($story) && local_device_matches($story)): ?>
 <div class="local-titles"><?php for($seat=1;$seat<=(int)$story['local_count'];$seat++): $seatWriter=local_seat_writer($story,$seat); if (!has_written($conn,$id,$seatWriter) || isset($byWriter[$seatWriter])) continue; ?>
 <form method="post" class="suggest-form" action="<?= escape(story_url($id)) ?>"><?php csrf_field(); ?><input type="hidden" name="action" value="suggest"><input type="hidden" name="seat" value="<?= $seat ?>"><label for="suggestion-<?= $seat ?>"><?= escape(round_name($story,$seat)) ?> · eigener Titel</label><input id="suggestion-<?= $seat ?>" name="suggestion" maxlength="255" required value="<?= escape($byWriter[$seatWriter] ?? '') ?>"><button type="submit">Titel speichern</button></form>
 <?php endfor; ?></div>
 <?php elseif ($write && local_mode($story) && $story['local_device']===null): ?>
 <form method="post" action="<?= escape(story_url($id)) ?>"><?php csrf_field(); ?><button name="action" value="ready" type="submit">Gemeinsames Gerät für Titelperspektiven verbinden</button></form>
-<?php elseif ($write && !local_mode($story) && has_written($conn,$id) && $own===''): ?>
+<?php elseif ($write && (!finale_preferences_managed($story)||$story['is_private']) && !local_mode($story) && has_written($conn,$id) && $own===''): ?>
 <form method="post" class="suggest-form" action="<?= escape(story_url($id)) ?>"><?php csrf_field(); ?><input type="hidden" name="action" value="suggest"><label for="suggestion">Dein alternativer Titel</label><input id="suggestion" name="suggestion" maxlength="255" required value="<?= escape($own) ?>"><button type="submit">Titelperspektive speichern</button></form>
 <?php endif; ?>
 </details>
@@ -528,11 +530,11 @@ else: ?>
 <?php if($write&&local_mode($story)&&$story['local_device']===null): ?><form method="post" action="<?= escape(story_url($id)) ?>"><?php csrf_field(); ?><button name="action" value="ready">Gemeinsames Gerät verbinden</button></form><?php elseif($titleVoter!==null&&!$alreadyVoted): ?><form method="post" action="<?= escape(story_url($id)) ?>"><?php csrf_field(); ?><input type="hidden" name="action" value="title_vote"><?php if(local_mode($story)): ?><input type="hidden" name="seat_token" value="<?= escape($titleVoter) ?>"><?php endif; ?><div class="title-ballot-grid"><?php foreach($candidates as $candidate): ?><button type="submit" class="secondary" name="candidate" value="<?= escape(title_vote_token($id,$candidate['writer'])) ?>"><?= escape($candidate['title']) ?></button><?php endforeach; ?></div></form><?php else: ?><p class="hint">Aktueller Stand der Abstimmung</p><?php endif; ?>
 <div class="title-results"><?php $voteTotal=array_sum(array_column($candidates,'votes'));foreach($candidates as $candidate): ?><div><div class="result-line"><span><?= escape($candidate['title']) ?></span><strong><?= (int)$candidate['votes'] ?> <?= (int)$candidate['votes']===1?'Stimme':'Stimmen' ?></strong></div><progress max="<?= max(1,$voteTotal) ?>" value="<?= (int)$candidate['votes'] ?>" aria-label="<?= escape($candidate['title'].' – Stimmenanteil') ?>"></progress></div><?php endforeach; ?></div></section><?php endif; ?>
 <?php $preferenceSeats=finale_preference_seats($conn,$story);if($preferenceSeats): $pref=finale_preferences_state($conn,$story);$ownVotes=[];foreach($conn->execute_query('SELECT seat,kind,choice FROM finale_preferences WHERE story_id=?',[$id]) as $vote)$ownVotes[(int)$vote['seat']][$vote['kind']]=(int)$vote['choice']; ?>
-<details class="panel finale-preferences" id="finale-preferences" data-url="<?= escape(story_url($id).'&view=preferences_state') ?>" data-public="<?= $pref['public']?'1':'0' ?>" data-cover="<?= $pref['cover']?'1':'0' ?>" <?= isset($_GET['preferences'])?'open':'' ?>>
+<details class="panel finale-preferences" id="finale-preferences" data-url="<?= escape(story_url($id).'&view=preferences_state') ?>" data-public="<?= $pref['public']?'1':'0' ?>" data-cover="<?= $pref['cover']?'1':'0' ?>" <?= (isset($_GET['preferences'])||$pref['publication']['submitted']<$pref['total']||$pref['coverVote']['submitted']<$pref['total'])?'open':'' ?>>
 <summary>Privatsphäre &amp; Cover <span class="hint" id="publication-badge"><?= $pref['public']?'Öffentlich':'Privat' ?></span></summary>
-<p>Ihr entscheidet gemeinsam. Bis alle zustimmen, bleibt die Geschichte privat. Die Cover-Suche ist davon unabhängig.</p>
-<p class="hint" id="publication-progress" role="status"><?= $pref['publication']['submitted'] ?> von <?= $pref['total'] ?> Entscheidungen zur Veröffentlichung</p>
-<p class="hint" id="cover-progress" role="status"><?= $pref['cover']?'Pixabay-Cover freigegeben':$pref['coverVote']['submitted'].' von '.$pref['total'].' Entscheidungen zum Cover' ?></p>
+<p>Ihr entscheidet gemeinsam. Bis alle zustimmen, bleibt die Geschichte privat. Die Cover-Suche ist davon unabhängig. Neue Titelvorschläge vor der Veröffentlichung setzen die Veröffentlichungsabstimmung zurück.</p>
+<p class="hint" id="publication-progress" role="status"><?= $pref['public']?'Alle haben der Veröffentlichung zugestimmt.':($pref['publication']['submitted']===$pref['total']?'Die Geschichte bleibt privat.':$pref['publication']['submitted'].' von '.$pref['total'].' Entscheidungen zur Veröffentlichung') ?></p>
+<p class="hint" id="cover-progress" role="status"><?= $pref['cover']?'Pixabay-Cover freigegeben':($pref['coverVote']['submitted']===$pref['total']?'Lokales Cover bleibt aktiv.':$pref['coverVote']['submitted'].' von '.$pref['total'].' Entscheidungen zum Cover') ?></p>
 <p id="preferences-refresh" hidden><a href="<?= escape(story_url($id).'&preferences=1#finale-preferences') ?>">Ansicht aktualisieren</a></p>
 <form method="post" action="<?= escape(story_url($id)) ?>"><?php csrf_field(); ?><input type="hidden" name="action" value="finale_preferences">
 <?php $selected=(int)$preferenceSeats[0]['seat'];if(local_mode($story)): foreach($preferenceSeats as $p)if(!isset($ownVotes[(int)$p['seat']]['publication'],$ownVotes[(int)$p['seat']]['cover'])){$selected=(int)$p['seat'];break;} ?>

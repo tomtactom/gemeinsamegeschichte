@@ -1,5 +1,7 @@
 import { chromium } from 'playwright';
 import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+const fixtures=JSON.parse(readFileSync('tests/.browser-fixture.json','utf8'));
 
 const browser=await chromium.launch({headless:true});
 const origin='http://127.0.0.1:8082';
@@ -17,6 +19,7 @@ try{
         assert.equal(await page.locator('#random-title .story-art').evaluate(el=>el.getAnimations().length),0);
         assert.equal(await page.locator('.creation-intro .story-art').evaluate(el=>el.complete&&el.naturalWidth>0),true);
         assert.equal(await page.locator('#round-slots').inputValue(),'2');
+        assert.equal(await page.locator('#create-story-form [name=is_private],#create-story-form [name=use_pixabay]').count(),0);
         assert.equal(await page.locator('#create-story-form input[type=password]').count(),0);
         assert.equal(await page.locator('.mode-disclosure').getAttribute('open'),null);
         assert.equal(await page.locator('.quick-advanced').getAttribute('open'),null);
@@ -46,9 +49,9 @@ try{
         assert(!(await context.cookies()).some(c=>c.name==='gg_reading_v1'||c.name==='gg_speed_v1'));
         await page.goto(origin+'/index.php');
         assert.equal(await page.locator('#cookie-banner').isVisible(),false);
-        const writing=page.locator('.story-card[data-story-status="ongoing"] h3 a').filter({hasText:'Offene Runde'}).first();
-        const path=await writing.getAttribute('href');
-        const done=await page.locator('.story-card[data-story-status="completed"] h3 a').first().getAttribute('href');
+        assert.equal(await page.locator('.story-card[data-story-status]:not([data-story-status="completed"])').count(),0);
+        const path=fixtures.writing;
+        const done=fixtures.completed;
         assert(path&&done);
         await page.goto(new URL(path,origin).href);
         await page.locator('#story-studio[data-scene="writing"]').waitFor();

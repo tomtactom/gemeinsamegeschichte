@@ -36,6 +36,12 @@ def version(page):
 def post(client, path, page, **fields):
     return request(client, path, {"csrf": token(page), **fields})
 
+
+def legacy_public_fixture(path):
+    import subprocess
+    sid=int(path.split('story_id=')[1])
+    subprocess.run(['php','-r','require "inc/db_connect.php"; $db=connect_database(); if($db->query("SELECT DATABASE() AS db")->fetch_assoc()["db"]!=="stories_test")exit(2); $db->execute_query("UPDATE stories SET is_private=0,access_key=NULL WHERE id=? AND owner_writer IS NULL",[(int)$argv[1]]);',str(sid)],check=True)
+
 owner = browser()
 for _ in range(30):
     try:
@@ -99,6 +105,7 @@ public_admin, url = post(owner, "create_story.php", create, title="Öffentliche 
                          participation_password=PART, admin_password=ADMIN)
 public_admin_path = url.split("/")[-1]
 public_story_path = public_admin_path.replace("admin.php", "story.php")
+legacy_public_fixture(public_story_path)
 post(owner, public_admin_path, public_admin, action="update", title="Öffentliche Geschichte",
      max_sentences="6", status="ongoing")
 first, second = browser(), browser()
@@ -209,6 +216,9 @@ print("Shared device handoff, private secret link and per-seat titles passed")
 create,_=request(owner,"create_story.php")
 p,url=post(owner,"create_story.php",create,title="Offene Runde",participation_password="",admin_password=ADMIN,play_mode="remote")
 path=url.split("/")[-1].replace("admin.php","story.php")
+legacy_public_fixture(path)
+from pathlib import Path
+Path('tests/.browser-fixture.json').write_text(json.dumps({'writing':path,'completed':public_story_path}))
 p,_=request(browser(),path)
 assert 'name="sentence"' in p and 'name="password"' not in p
 print("Passwordless remote writing passed")
