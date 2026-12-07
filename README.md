@@ -119,3 +119,5 @@ The online editor protects unsent drafts from accidental navigation, disables se
 
 ## Reduced interface
 New rounds default to two players. The compact single-column creation page discloses variants and advanced settings on demand. Context help uses native details with a small info icon, keyboard access and Escape/outside-click dismissal. The homepage, lobby, writing workspace and finale have less repeated copy and a clearer primary/secondary/quiet/caution action hierarchy. Infrequent round controls are grouped in a collapsed menu; existing game mechanics are preserved. Browser regressions check the two-player default, disclosure, keyboard help, stepper, single-column writing layout and the two-session finale without CSP-sensitive evaluation.
+
+Navigation omits redundant creation actions during setup and play. Live reading precedes individual alternatives in document order. The fallback sentence fields are reachable through turn options. Private rounds hide the irrelevant external-cover setting. Browser selectors target direct disclosure summaries and explicitly wait for offline/online state transitions.

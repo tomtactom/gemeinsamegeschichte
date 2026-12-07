@@ -85,7 +85,7 @@ try{
     await page.goto(origin+'/create_story.php');await page.locator('#cookie-reject').click();
     await page.locator('#round-slots').fill('2');
     await page.locator('#title').fill('Browser Schnellrunde');
-    await page.locator('.quick-advanced summary').click();await page.locator('#rounds').fill('1');
+    await page.locator('.quick-advanced>summary').click();await page.locator('#rounds').fill('1');
     await page.locator('#create-submit').click();await page.locator('#round-lobby').waitFor();
     await page.locator('[name=player_1]').fill('Nora');await page.locator('[name=player_2]').fill('Kim');
     await page.getByRole('button',{name:'Erste Runde starten'}).click();
@@ -93,11 +93,12 @@ try{
     assert.equal(await page.locator('.studio-workspace').evaluate(el=>getComputedStyle(el).gridTemplateColumns.split(' ').length),1);
     assert.equal(await page.locator('.turn-options').getAttribute('open'),null);
     assert.equal(await page.locator('.round-menu').getAttribute('open'),null);
+    assert.equal(await page.locator('.manual-toggle').isVisible(),false);
     await page.locator('#free-turn').fill('Was war das? Ein Pinguin stand an der Tür!');
     assert.equal(await page.locator('#turn-submit').isEnabled(),true);
     assert.equal(await page.locator('#sentence').inputValue(),'Was war das?');
-    await context.setOffline(true);assert.equal(await page.locator('#turn-submit').isEnabled(),false);assert.equal(await page.locator('#free-turn').inputValue(),'Was war das? Ein Pinguin stand an der Tür!');
-    await context.setOffline(false);await page.locator('#turn-submit').waitFor({state:'visible'});
+    await context.setOffline(true);await page.locator('#turn-submit:disabled').waitFor({state:'visible'});assert.equal(await page.locator('#free-turn').inputValue(),'Was war das? Ein Pinguin stand an der Tür!');
+    await context.setOffline(false);await page.locator('#turn-submit:enabled').waitFor({state:'visible'});
     await page.locator('#turn-submit').click();
     await page.getByRole('button',{name:/Ich bin Kim/}).click();
     assert.equal(await page.locator('#last-sentence').textContent(),'Ein Pinguin stand an der Tür!');
@@ -115,7 +116,7 @@ try{
     await host.goto(origin+'/create_story.php');await host.locator('#cookie-reject').click();
     await host.locator('input[name=play_mode][value=remote]').check();await host.locator('#round-slots').fill('2');
     await host.locator('#player-name').fill('Mika');await host.locator('#title').fill('Gemeinsames Finale Browser');
-    await host.locator('.quick-advanced summary').click();await host.locator('#rounds').fill('1');await host.locator('#create-submit').click();
+    await host.locator('.quick-advanced>summary').click();await host.locator('#rounds').fill('1');await host.locator('#create-submit').click();
     await host.locator('#round-lobby').waitFor();
     const invitation=await host.locator('#round-lobby [data-copy-link]').getAttribute('data-copy-link');
     await guest.goto(new URL(invitation,host.url()).href);await guest.locator('#cookie-reject').click();await guest.locator('#join-name').fill('Alex');await guest.getByRole('button',{name:'Mitspielen',exact:true}).click();

@@ -76,7 +76,7 @@ if (live) {
         const message = transitionPending?'Die Spielphase hat gewechselt. Kopiere bei Bedarf deinen Entwurf und öffne dann die nächste Runde.':authLost ? 'Deine Anmeldung ist abgelaufen. Öffne die Geschichte erneut.' :
             currentStatus === 'completed' ? 'Die Geschichte ist fertig. Du kannst sie jetzt lesen.' :
             currentStatus === 'locked' ? 'Die Geschichte ist pausiert.' :
-            waiting ? 'Du bist gleich wieder dran.' :
+            waiting ? 'Warte auf deinen Zug.' :
             sending ? 'Deine Sätze werden gespeichert …' : stale ? 'Ein neuer Hinweis ist verfügbar.' :
             allowed ? 'Du bist dran.' : 'Zum Schreiben erneut anmelden.';
         if (turnStatus.textContent !== message) turnStatus.textContent = message;
