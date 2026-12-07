@@ -43,6 +43,7 @@ if (in_array($_SERVER['REQUEST_METHOD'],['GET','HEAD'],true) && ($_GET['view'] ?
             header('Content-Type: '.$image['mime']); echo $image['image']; exit;
         }
     }
+    if(isset($_GET['pixabay']))fail(404,'Pixabay-Cover nicht verfügbar.');
     [$theme]=story_theme(story_full_text($conn,$id));
     header('Content-Type: image/svg+xml; charset=UTF-8'); echo story_cover_svg($theme,$id); exit;
 }
@@ -71,7 +72,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             rate_limit($conn,'cover-installation',60,3600,true);
             analyze_and_set_background($conn,$id);
         }
-        $source=story_image_source($conn,$id);
+        $current=$conn->execute_query('SELECT * FROM stories WHERE id=?',[$id])->fetch_assoc();
+        $source=$current&&$current['use_pixabay']&&can_read($current)?story_image_source($conn,$id):null;
+        if(input('return')==='story')redirect(story_url($id).'#reading-book',$source?'Pixabay-Cover gefunden.':'Lokales Cover bleibt aktiv.');
         header('Content-Type: application/json; charset=UTF-8');echo json_encode(['available'=>$source!==null,'source'=>$source?safe_image_url($source['source_url']):null]);exit;
     } elseif ($action === 'speech') {
         if (!narration_allowed($conn,$story)) fail(403,'Vorlesen für diese Geschichte nicht freigegeben.');
@@ -477,9 +480,12 @@ else: ?>
 <div class="cover-title"><span class="cover-edition">Eure Geschichte</span><h2><?= escape($story['title']) ?></h2><p><?= escape($themeLabel) ?> · Gemeinsam geschrieben</p></div>
 </div>
 <div class="cover-credit hint" id="cover-credit"><?php if ($image && ($source=safe_image_url($image['source_url']))!==null): ?><a href="<?= escape($source) ?>" rel="noopener noreferrer">Bildquelle: Pixabay</a><?php else: ?><?= $image?'Pixabay-Illustration':'Lokale Themenillustration' ?><?php endif; ?></div>
-<?php if ($story['use_pixabay'] && !$image && (int)$story['image_attempt_at']<time()-21600 && service_setting('STORY_PIXABAY_KEY')!=='' && function_exists('curl_init')): ?>
+<?php if($story['use_pixabay']&&!$image): $pixabayReady=service_setting('STORY_PIXABAY_KEY')!==''&&function_exists('curl_init'); ?>
+<p id="cover-status" class="hint" role="status"><?= !$pixabayReady?'Pixabay ist freigegeben. Ohne API-Verbindung bleibt das lokale Cover.':((int)$story['image_attempt_at']<time()-21600?'Pixabay-Cover wird gesucht.':'Noch kein Pixabay-Cover verfügbar. Das lokale Cover bleibt.') ?></p>
+<?php if($pixabayReady&&(int)$story['image_attempt_at']<time()-21600): ?>
 <div id="cover-upgrade" data-url="<?= escape(story_url($id)) ?>" data-csrf="<?= escape($_SESSION['csrf']) ?>" hidden></div>
-<?php endif; ?>
+<noscript><form method="post" action="<?= escape(story_url($id)) ?>"><?php csrf_field(); ?><input type="hidden" name="action" value="cover_refresh"><input type="hidden" name="return" value="story"><button type="submit" class="secondary">Pixabay-Cover suchen</button></form></noscript>
+<?php endif;endif; ?>
 <section class="reading-player" id="speech-player" aria-label="Geschichte anhören" data-url="<?= escape(story_url($id)) ?>" data-parts="<?= $audioParts ?>" data-private="<?= $story['is_private']?'1':'0' ?>" data-state="idle">
 <input type="hidden" id="speech-csrf" value="<?= escape($_SESSION['csrf']) ?>">
 <div class="player-top">

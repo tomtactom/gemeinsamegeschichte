@@ -297,9 +297,9 @@ if(cover){
 if(cover&&upgrade){
     (async()=>{try{
         const r=await fetch(upgrade.dataset.url,{method:'POST',credentials:'same-origin',body:new URLSearchParams({action:'cover_refresh',csrf:upgrade.dataset.csrf})});
-        if(!r.ok)return;const data=await r.json();if(!data.available)return;
-        const candidate=new Image();candidate.onload=()=>{cover.src=candidate.src;const credit=document.getElementById('cover-credit');credit.textContent='Pixabay-Illustration';if(data.source){const link=document.createElement('a');link.href=data.source;link.rel='noopener noreferrer';link.textContent='Bildquelle: Pixabay';credit.replaceChildren(link);}};
-        candidate.src=upgrade.dataset.url+'&view=image&refresh='+Date.now();
+        if(!r.ok){const status=document.getElementById('cover-status');if(status)status.textContent='Pixabay derzeit nicht verfügbar. Das lokale Cover bleibt.';return;}const data=await r.json();if(!data.available){const status=document.getElementById('cover-status');if(status)status.textContent='Noch kein Pixabay-Cover verfügbar. Das lokale Cover bleibt.';return;}
+        const candidate=new Image();candidate.onload=()=>{if(document.getElementById('finale-preferences')?.dataset.currentCover==='0')return;cover.src=candidate.src;const status=document.getElementById('cover-status');if(status)status.hidden=true;const credit=document.getElementById('cover-credit');credit.textContent='Pixabay-Illustration';if(data.source){const link=document.createElement('a');link.href=data.source;link.rel='noopener noreferrer';link.textContent='Bildquelle: Pixabay';credit.replaceChildren(link);}};
+        candidate.onerror=()=>{const status=document.getElementById('cover-status');if(status)status.textContent='Lokales Cover bleibt aktiv.';};candidate.src=upgrade.dataset.url+'&view=image&pixabay=1&refresh='+Date.now();
     }catch{}})();
 }
 const integrations=document.getElementById('integration-tests');

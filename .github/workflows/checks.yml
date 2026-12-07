@@ -74,6 +74,7 @@ jobs:
       - name: Story Studio real browser smoke test
         if: matrix.php == '8.4'
         run: |
+          php -r 'require "inc/db_connect.php"; connect_database()->query("DELETE FROM rate_limits");'
           npm install --no-save --no-package-lock playwright@1.51.1
           npx playwright install --with-deps chromium
           PHP_CLI_SERVER_WORKERS=4 php -S 127.0.0.1:8082 > /tmp/story-studio-browser.log 2>&1 &

@@ -166,6 +166,7 @@ owner=browser();p=get(owner,'create_story.php')
 p,url=post(owner,'create_story.php',p,quick_round='1',title='Öffentlich mit Einladungslink',play_mode='remote',round_slots='2',rounds='1',is_private='0')
 path=url.split('/')[-1];link=invite(p);guest=browser();outsider=browser()
 raw(outsider,path+'&view=state',expected=403)
+post(owner,path,p,403,action='finale_preferences',publication='1',cover='1')
 post(outsider,path,get(outsider,'create_story.php'),403,action='round_join',player_name='Fremd')
 post(guest,path,get(guest,link),action='round_join',player_name='Alex')
 post(owner,path,get(owner,path),action='round_start')
@@ -177,7 +178,7 @@ def vote(client,path,**kw):return post(client,path,get(client,path),action='fina
 assert 'Öffentlich mit Einladungslink' not in get(outsider,'index.php')
 assert 'id="finale-preferences"' in get(owner,path)
 assert prefs(owner,path)['total']==2 and not prefs(owner,path)['public'] and not prefs(owner,path)['cover']
-post(outsider,path,get(outsider,path),403,action='finale_preferences',publication='1',cover='1')
+post(outsider,path,get(outsider,'create_story.php'),403,action='finale_preferences',publication='1',cover='1')
 post(owner,path,get(owner,path),403,action='cover_refresh')
 vote(owner,path,publication='1',cover='1')
 vote(owner,path,publication='1',cover='1')
@@ -187,6 +188,14 @@ assert not prefs(guest,path)['public'] and prefs(guest,path)['cover']
 assert 'id="share-story"' not in get(owner,path)
 raw(outsider,path+'&view=image',expected=404)
 assert json.loads(post(owner,path,get(owner,path),action='cover_refresh')[0])['available']==False
+# Seed a real raster only in the disposable test DB; no API credential or network needed.
+import subprocess
+sid=int(path.split('story_id=')[1])
+subprocess.run(['php','-r','require "inc/db_connect.php"; $db=connect_database(); if($db->query("SELECT DATABASE() AS db")->fetch_assoc()["db"]!=="stories_test")exit(2); $db->execute_query("INSERT INTO story_images(story_id,mime,image,source_url) VALUES (?,?,?,?)",[(int)$argv[1],"image/png",file_get_contents("assets/icon-192.png"),"https://pixabay.com/"]);',str(sid)],check=True)
+image,_,headers=raw(owner,path+'&view=image')
+assert headers['Content-Type']=='image/png' and image.startswith(b'\x89PNG')
+raw(outsider,path+'&view=image',expected=404)
+assert json.loads(post(owner,path,get(owner,path),action='cover_refresh')[0])['available']==True
 vote(guest,path,publication='1')
 assert prefs(owner,path)['public'] and prefs(owner,path)['cover']
 assert state(outsider,path)['status']=='completed' and not state(outsider,path)['canSubmit']
@@ -198,6 +207,9 @@ raw(outsider,path+'&view=state',expected=403)
 assert 'Öffentlich mit Einladungslink' not in get(outsider,'index.php')
 assert path not in get(outsider,'sitemap.php')
 post(owner,path,get(owner,path),403,action='cover_refresh')
+image,_,headers=raw(owner,path+'&view=image')
+assert headers['Content-Type'].startswith('image/svg+xml')
+subprocess.run(['php','-r','require "inc/db_connect.php"; $db=connect_database(); if($db->query("SELECT DATABASE() AS db")->fetch_assoc()["db"]!=="stories_test")exit(2); if($db->execute_query("SELECT COUNT(*) AS n FROM story_images WHERE story_id=?",[(int)$argv[1]])->fetch_assoc()["n"]!=0)exit(3);',str(sid)],check=True)
 print('Unanimous, independent publication and cover opt-ins, private image access, duplicate votes and revocation passed')
 
 # Local decisions count each named seat separately.

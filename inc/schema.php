@@ -67,6 +67,7 @@ function ensure_schema(mysqli $db): void {
             if (!isset($columns['consent_managed'])) {
                 $db->query('UPDATE stories SET use_pixabay=0,image_attempt_at=0 WHERE is_private=1');
                 $db->query('UPDATE stories SET consent_managed=1,is_private=1,use_pixabay=0,image_attempt_at=0 WHERE owner_writer IS NOT NULL AND round_slots>0');
+                $db->query('DELETE i FROM story_images i JOIN stories s ON s.id=i.story_id WHERE s.use_pixabay=0');
             }
             $db->query('INSERT IGNORE INTO story_writers (story_id, writer) SELECT id, last_writer FROM stories WHERE last_writer IS NOT NULL');
             if (!schema_ready($db)) {

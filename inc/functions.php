@@ -195,7 +195,6 @@ function analyze_and_set_background(mysqli $db, int $id, bool $force = false): v
         // Only a fixed, broad theme leaves the server. No user-authored terms or names.
         [,,$themeQuery] = story_theme(story_full_text($db,$id));
         $queries=$themeQuery!==''?[[$themeQuery,'en'],['open book story','en']]:[['open book story','en']];
-        $words=[];
         $consentRevision=(int)($story['consent_revision']??0);
         $candidates=[];
         foreach ($queries as [$query,$lang]) {
@@ -216,17 +215,11 @@ function analyze_and_set_background(mysqli $db, int $id, bool $force = false): v
                 $image = safe_image_url($hit['webformatURL'] ?? null) ?? safe_image_url($hit['largeImageURL'] ?? null) ?? safe_image_url($hit['previewURL'] ?? null);
                 if ($image === null) continue;
                 preg_match_all('/\p{L}{4,35}/u', mb_strtolower((string)($hit['tags'] ?? ''), 'UTF-8'), $tags);
-                $score = 0; $matched = 0;
-                foreach (array_unique($tags[0]) as $tag) {
-                    if (isset($words[$tag])) { $score += min(5,$words[$tag]); $matched++; }
-                }
-                // Pixabay's tag language is not guaranteed to match German prose.
-                // The curated setting query is a reliable fallback; exact words still improve ranking.
+                // Prefer the theme's own tags and highly ranked hits; broad book imagery is fallback.
                 $queryTags=explode(' ',mb_strtolower($query,'UTF-8'));
                 $queryMatch=count(array_intersect($queryTags,$tags[0]));
-                $score=$score*4+$queryMatch*3+($lang==='en'?6:0)+max(0,3-(int)$rank);
-                if ($query==='open book story') $score=1;
-                if ($matched>=1 || $queryMatch>=1 || ($lang==='en' && $rank<3)) {
+                $score=$query==='open book story'?1:$queryMatch*3+6+max(0,3-(int)$rank);
+                if ($queryMatch>=1 || $rank<3) {
                     $candidate=['url'=>$image,'alternate'=>safe_image_url($hit['largeImageURL'] ?? null),'source'=>safe_image_url($hit['pageURL'] ?? null),'score'=>$score];
                     if (!isset($candidates[$image]) || $score>$candidates[$image]['score']) $candidates[$image]=$candidate;
                 }
