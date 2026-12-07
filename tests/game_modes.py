@@ -84,7 +84,7 @@ p=post(b,path,p,action='ready')[0]
 assert state(b,path)['prompt']['items']==['Reisen']
 print('Local voting, stale seat rejection, tie and handoff passed')
 
-for mode,label in [('dice','Deine Story Dice'),('secret','Dein geheimes Motiv'),('emotion','Deine emotionale Stimmung')]:
+for mode,label in [('dice','Deine Story Dice'),('secret','Deine geheime Mission'),('emotion','Deine emotionale Stimmung')]:
     a,path=create(mode);b=browser();s=state(a,path)
     assert s['prompt']['label']==label and len(s['prompt']['items'])==(3 if mode=='dice' else 1)
     assert state(a,path)['prompt']==s['prompt']

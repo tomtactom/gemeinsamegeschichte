@@ -11,6 +11,11 @@ try{
         await page.goto(origin+'/create_story.php');
         await page.locator('#cookie-reject').click();
         assert.equal(await page.locator('#cookie-banner').isVisible(),false);
+        assert.equal(await page.locator('.creation-intro [data-story-art="new-round"]').count(),1);
+        await page.locator('#random-title').click();
+        assert((await page.locator('#title').inputValue()).length>0);
+        assert.equal(await page.locator('#random-title .story-art').evaluate(el=>el.getAnimations().length),0);
+        assert.equal(await page.locator('.creation-intro .story-art').evaluate(el=>el.complete&&el.naturalWidth>0),true);
         assert.equal(await page.locator('#round-slots').inputValue(),'2');
         assert.equal(await page.locator('.mode-disclosure').getAttribute('open'),null);
         assert.equal(await page.locator('.quick-advanced').getAttribute('open'),null);
@@ -25,6 +30,7 @@ try{
         assert.equal(await page.locator('#round-slots').inputValue(),'2');
         await page.locator('.mode-disclosure>summary').click();
         assert.equal(await page.locator('.game-mode-card').count(),5);
+        assert.equal(await page.locator('.game-mode-card .story-art').count(),5);
         for(const mode of ['classic','decision','reverse','dice','secret']){
             const card=page.locator('.game-mode-card').filter({has:page.locator('input[value="'+mode+'"]')});
             await card.click();assert.equal(await card.locator('input').isChecked(),true);
@@ -103,7 +109,7 @@ try{
     await page.getByRole('button',{name:/Ich bin Kim/}).click();
     assert.equal(await page.locator('#last-sentence').textContent(),'Ein Pinguin stand an der Tür!');
     await page.locator('#free-turn').fill('Er trug einen Hut. Alle lachten!');
-    await page.locator('#turn-submit').click();await page.locator('#shared-finale').waitFor();
+    await page.locator('#turn-submit').click();await page.locator('#shared-finale').waitFor();assert.equal(await page.locator('#shared-finale [data-story-art=finale]').count(),1);
     assert.equal(await page.locator('#reading-book').isVisible(),false);
     await page.locator('#reveal-start').click();assert.equal(await page.locator('#reveal-text').textContent(),'Was war das?');
     await page.locator('#reveal-next').click();assert.equal(await page.locator('#reveal-text').textContent(),'Ein Pinguin stand an der Tür!');

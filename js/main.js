@@ -166,13 +166,13 @@ if (live) {
             waiting = state.waiting;
             if(title.textContent!==state.title)title.textContent = state.title;
             const nextClue=state.status === 'completed' ? 'Die Geschichte ist abgeschlossen.' : state.last ?? 'Noch kein Satz. Hier beginnt eure Geschichte.';
-            if(last.textContent!==nextClue)last.textContent=nextClue;
-            const phaseText=({ongoing:'Laufend', locked:'Pausiert', completed:'Abgeschlossen'})[state.status] ?? '';
+            if(last.textContent!==nextClue){last.textContent=nextClue;if(state.canSubmit)window.GGArt?.play(last.closest('.clue-paper'),'unfold');}
+            const phaseText=({ongoing:'Im Spiel', locked:'Pausiert', completed:'Abgeschlossen'})[state.status] ?? '';
             if(status.textContent!==phaseText)status.textContent=phaseText;
             if(status.dataset.status!==state.status)status.dataset.status = state.status;
             if(connection.textContent!=='Live verbunden. ')connection.textContent='Live verbunden. ';
             updateForm();
-            if(justReady&&document.visibilityState==='visible'&&!draft()){const cue=document.getElementById('turn-status');cue?.classList.add('turn-arrived');}
+            if(justReady&&document.visibilityState==='visible'&&!draft()){const cue=document.getElementById('turn-status');window.GGArt?.play(cue,'arrive');}
             if(state.canSubmit)document.dispatchEvent(new CustomEvent('game-prompt',{detail:state.prompt??null}));
             else document.dispatchEvent(new CustomEvent('game-prompt',{detail:null}));
         } catch {

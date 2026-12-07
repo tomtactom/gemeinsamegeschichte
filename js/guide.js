@@ -7,7 +7,7 @@
         let index=0,timer=null;const steps=[];
         function stop(){if(timer!==null)clearInterval(timer);timer=null;auto.setAttribute('aria-pressed','false');auto.textContent='Automatisch abspielen';}
         function show(n){
-            index=Math.max(0,Math.min(scenes.length-1,n));scenes.forEach((scene,i)=>{scene.hidden=i!==index;scene.classList.toggle('demo-active',i===index);});
+            index=Math.max(0,Math.min(scenes.length-1,n));scenes.forEach((scene,i)=>{scene.hidden=i!==index;scene.classList.toggle('demo-active',i===index);});window.GGArt?.play(scenes[index].querySelector('.story-art'),'unfold');
             steps.forEach((button,i)=>{if(i===index)button.setAttribute('aria-current','step');else button.removeAttribute('aria-current');});
             count.textContent='Kapitel '+(index+1)+' von '+scenes.length;progress.max=scenes.length;progress.value=index+1;
             status.textContent=count.textContent+' · '+scenes[index].querySelector('h3').textContent;prev.disabled=index===0;next.textContent=index===scenes.length-1?'Neu beginnen ↻':'Weiter →';

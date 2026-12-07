@@ -159,7 +159,7 @@ function contribution_count(mysqli $db, int $id): int {
 
 function status_label(string $status): string {
     return match ($status) {
-        'ongoing' => 'Laufend', 'lobby'=>'Wartet auf Mitspielende', 'decision'=>'Entscheidungsrunde', 'titles' => 'Titelrunde', 'completed' => 'Abgeschlossen', 'locked' => 'Gesperrt', default => 'Unbekannt',
+        'ongoing' => 'Im Spiel', 'lobby'=>'Wartet auf Mitspielende', 'decision'=>'Entscheidungsrunde', 'titles' => 'Titelrunde', 'completed' => 'Abgeschlossen', 'locked' => 'Pausiert', default => 'Unbekannt',
     };
 }
 

@@ -124,3 +124,5 @@ Navigation omits redundant creation actions during setup and play. Live reading 
 
 ## Illustrated paper world
 Sixteen original local SVG illustrations use a 240×176 viewBox and a palette of muted green ink, warm paper, terracotta and brass. Artwork contains no user data. Native Web Animations API provides short, event-driven motion, respecting reduced motion and inactive tabs. No animation library, CDN or tracking is required.
+
+The shared illustrations appear on the landing, creation, lobby, writing, handoff, decision, dice, mission, title, finale, help, admin, setup, privacy, imprint and offline views. The guide reuses the actual play illustrations and reflects the five current variants and optional title round. The illustrated envelope opens a miniature story directly, without rewards or repeated tapping. Animation hooks react to the saved phase, new clue, lobby arrivals, dice results, mission reveal and guide steps. Existing game rules and storage remain unchanged.

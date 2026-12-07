@@ -34,7 +34,7 @@ function game_prompt(array $story,array $state):?array {
         ],'hint'=>'Wähle einen Begriff, kombiniere mehrere oder lass einen unpassenden Impuls weg. Der Spielzug bleibt frei.'];
     }
     if($mode==='emotion')return ['label'=>'Deine emotionale Stimmung','items'=>[game_pick($seed,$scope.':emotion',['Neugier','Freude','Sehnsucht','Trauer','Wut','Erleichterung','Staunen','Angst','Zuneigung','Scham','Hoffnung','Überraschung','Ekel','Dankbarkeit','Nostalgie','Geborgenheit','Enttäuschung','Stolz','Mitgefühl','Unruhe'])],'hint'=>'Lass die Stimmung im Verhalten, im Umfeld oder im Erleben einer Figur spürbar werden. Du kannst sie auch als Kontrast zur bisherigen Handlung verwenden.'];
-    if($mode==='secret')return ['label'=>'Dein geheimes Motiv','items'=>[game_secret_motif($story,contribution_writer($story))],'hint'=>'Dein Motiv begleitet dich durch die Runde. Im Finale kannst du es für dich aufdecken und mit der Gruppe besprechen.'];
+    if($mode==='secret')return ['label'=>'Deine geheime Mission','items'=>[game_secret_motif($story,contribution_writer($story))],'hint'=>'Dein Motiv begleitet dich durch die Runde. Im Finale kannst du es für dich aufdecken und mit der Gruppe besprechen.'];
     if($mode==='reverse')return ['label'=>'Schreibe in die Vergangenheit','items'=>['Was geschah unmittelbar davor?'],'hint'=>'Schreibe deine eigenen Sätze in normaler zeitlicher Reihenfolge. Dein erster Satz wird zum nächsten Hinweis.'];
     if($mode==='decision'&&!empty($story['decision_choice']))return ['label'=>'Eure gewählte Richtung','items'=>[$story['decision_choice']],'hint'=>'Greife die gemeinsam gewählte Handlungsrichtung in deinem Zug auf.'];
     return null;
