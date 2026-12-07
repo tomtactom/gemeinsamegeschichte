@@ -11,6 +11,19 @@ try{
         await page.goto(origin+'/create_story.php');
         await page.locator('#cookie-reject').click();
         assert.equal(await page.locator('#cookie-banner').isVisible(),false);
+        assert.equal(await page.locator('#round-slots').inputValue(),'2');
+        assert.equal(await page.locator('.mode-disclosure').getAttribute('open'),null);
+        assert.equal(await page.locator('.quick-advanced').getAttribute('open'),null);
+        assert.equal(await page.locator('#preview-game').textContent(),'Stille Post');
+        await page.locator('.info-tip summary').first().click();
+        assert.equal(await page.locator('.info-tip').first().getAttribute('open'),'');
+        await page.keyboard.press('Escape');
+        assert.equal(await page.locator('.info-tip').first().getAttribute('open'),null);
+        await page.getByRole('button',{name:'Eine Person mehr',exact:true}).click();
+        assert.equal(await page.locator('#round-slots').inputValue(),'3');
+        await page.getByRole('button',{name:'Eine Person weniger',exact:true}).click();
+        assert.equal(await page.locator('#round-slots').inputValue(),'2');
+        await page.locator('.mode-disclosure>summary').click();
         assert.equal(await page.locator('.game-mode-card').count(),5);
         for(const mode of ['classic','decision','reverse','dice','secret']){
             const card=page.locator('.game-mode-card').filter({has:page.locator('input[value="'+mode+'"]')});
@@ -108,9 +121,9 @@ try{
     await guest.locator('#free-turn').waitFor({state:'visible'});await guest.locator('#free-turn').fill('Der Koffer war gepackt. Alle staunten!');
     await guest.locator('#turn-submit').click();await host.locator('#online-finale').waitFor();await guest.locator('#online-finale').waitFor();
     await guest.locator('#sync-join').click();await host.locator('#sync-join').click();
-    await guest.waitForFunction(()=>document.getElementById('sync-text').textContent==='Ein Toaster sprach.');
+    await guest.locator('#sync-text').filter({hasText:/^Ein Toaster sprach\.$/}).waitFor();
     await host.locator('[data-sync-move=next]').click();
-    await guest.waitForFunction(()=>document.getElementById('sync-text').textContent==='Er bat um Urlaub!');
+    await guest.locator('#sync-text').filter({hasText:/^Er bat um Urlaub!$/}).waitFor();
     await guest.locator('#sync-leave').click();assert.equal(await guest.locator('#reading-book').isVisible(),true);
     await host.getByRole('button',{name:'Noch eine Runde!'}).click();await host.locator('#round-lobby').waitFor();
     await guest.locator('#rematch-join button').click();await guest.locator('#round-lobby').waitFor();assert.equal(new URL(guest.url()).search,new URL(host.url()).search);

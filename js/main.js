@@ -340,13 +340,7 @@ const creator=document.getElementById('create-story-form');
 if(creator){
     const summary=()=>{
         const e=creator.elements;
-        document.getElementById('preview-title').textContent=e.title.value.trim()||'Noch ohne Titel';
         document.getElementById('preview-game').textContent=creator.querySelector('input[name="game_mode"]:checked')?.dataset.gameLabel||'Stille Post';
-        document.getElementById('preview-mode').textContent=e.play_mode.value==='local'?(e.round_slots?.value||e.local_count.value||'2')+' Personen · ein Gerät':'Mehrere Geräte';
-        document.getElementById('preview-size').textContent=e.sentences_per_turn.value||'2';
-        document.getElementById('preview-access').textContent=e.is_private.value==='1'?'Privat':'Öffentlich';
-        document.getElementById('preview-password').textContent=e.participation_password.value?'Mit Passwort':'Ohne Passwort';
-        document.getElementById('preview-finish').textContent=e.participant_finish.checked?'Auch Teilnehmende':'Verwaltung';
         const q=document.getElementById('quick-summary');if(q)q.textContent=(e.is_private.value==='1'?'Privat':'Öffentlich')+' · '+e.sentences_per_turn.value+' Sätze pro Zug · '+e.rounds.value+' Durchläufe';
     };
     creator.addEventListener('input',summary);creator.addEventListener('change',summary);summary();
@@ -397,3 +391,10 @@ if(chapterNav&&'IntersectionObserver' in window){
     },{rootMargin:'-10% 0px -65% 0px',threshold:0});
     document.querySelectorAll('.creation-step').forEach(section=>observer.observe(section));
 }
+
+/* Native details remain usable without JavaScript; keep only one hint open. */
+document.querySelectorAll('.info-tip').forEach(tip=>{
+    tip.addEventListener('toggle',()=>{if(tip.open)document.querySelectorAll('.info-tip[open]').forEach(other=>{if(other!==tip)other.open=false;});});
+});
+document.addEventListener('click',event=>{document.querySelectorAll('.info-tip[open]').forEach(tip=>{if(!tip.contains(event.target))tip.open=false;});});
+document.addEventListener('keydown',event=>{if(event.key!=='Escape')return;const tip=document.querySelector('.info-tip[open]');if(tip){tip.open=false;tip.querySelector('summary').focus();event.stopPropagation();}});

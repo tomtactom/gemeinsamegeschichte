@@ -239,7 +239,7 @@ print("Audio configuration and private authorization checks passed")
 landing,_=request(browser(),"index.php")
 assert 'class="hero landing-hero"' in landing and "library-cover" in landing and "id=\"stories\"" in landing
 creation,_=request(browser(),"create_story.php")
-assert 'id="create-story-form"' in creation and 'id="preview-title"' in creation
+assert 'id="create-story-form"' in creation and 'id="preview-game"' in creation
 print("New library and creation layout present")
 
 # SEO visibility: only public completed stories, no invitation keys or private data.

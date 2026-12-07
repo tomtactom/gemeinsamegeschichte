@@ -263,6 +263,10 @@ function analyze_and_set_background(mysqli $db, int $id, bool $force = false): v
     }
 }
 
+function info_tip(string $label,string $message):void{
+    echo '<details class="info-tip"><summary aria-label="Hinweis: '.escape($label).'" title="'.escape($label).'"><span aria-hidden="true">i</span></summary><p class="info-content">'.escape($message).'</p></details>';
+}
+
 function page_start(string $title,array $seo=[]): void {
     $indexable=!empty($seo['index']) && ($_SERVER['REQUEST_METHOD']??'GET')==='GET';
     if($indexable) header_remove('X-Robots-Tag');
