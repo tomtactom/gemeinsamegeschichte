@@ -30,7 +30,7 @@ function round_create(mysqli $db,array $s,string $admin,bool $remember,array $ro
  if($parent!==null){$previous=find_story($db,$parent,true);if(!authorized($previous,'admin')){$db->rollback();fail(403,'Verwaltungszugang erforderlich.');}}
  $db->execute_query('INSERT INTO stories (title,participation_password_hash,admin_password_hash,is_private,sentences_per_turn,participant_finish,use_pixabay,play_mode,local_count,access_key,game_mode,game_seed,decision_quorum,round_slots,round_started,max_sentences,decision_every,prompt_deck,title_round_enabled) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,0,?,?,?,?)',[$s['title'],$s['participant']===''?'':hash_story_password($s['participant']),hash_story_password($admin),(int)$s['private'],(int)$s['size'],(int)$s['finish'],(int)$s['pixabay'],$s['mode'],(int)$s['slots'],$s['private']&&$s['participant']===''?bin2hex(random_bytes(32)):null,$s['game'],bin2hex(random_bytes(32)),(int)$s['slots'],(int)$s['slots'],$s['max'],(int)$s['every'],$s['deck'],(int)$s['titles']]);
  $id=(int)$db->insert_id;
- $db->execute_query('UPDATE stories SET owner_writer=?,access_key=?,participation_password_hash=\'\' WHERE id=?',[$owner,bin2hex(random_bytes(32)),$id]);
+ $db->execute_query('UPDATE stories SET owner_writer=?,access_key=?,participation_password_hash=\'\',consent_managed=1,is_private=1,use_pixabay=0 WHERE id=?',[$owner,bin2hex(random_bytes(32)),$id]);
  if($s['mode']==='remote'){
   if($roster)foreach($roster as $m)$db->execute_query('INSERT INTO round_players(story_id,seat,writer,name) VALUES (?,?,?,?)',[$id,$m['seat'],$m['writer'],$m['name']]);
   else $db->execute_query('INSERT INTO round_players(story_id,seat,writer,name) VALUES (?,1,?,?)',[$id,writer_key(),$s['name']]);
@@ -83,5 +83,39 @@ function round_finale_move(mysqli $db,int $id,string $move,int $revision):array{
   else $position=max(0,$current-1);
   $db->execute_query('UPDATE stories SET reveal_position=?,reveal_revision=reveal_revision+1 WHERE id=?',[$position,$id]);
   $story['reveal_position']=$position;$story['reveal_revision']=$revision+1;$db->commit();return round_finale_state($story);
+ }catch(Throwable $e){$db->rollback();throw $e;}
+}
+
+/** Every registered seat, including those who have not written yet, participates. */
+function finale_preferences_managed(array $story):bool{return !empty($story['consent_managed']);}
+function finale_preference_seats(mysqli $db,array $story):array{
+ if(!finale_preferences_managed($story)||!story_revealed($story)||!can_write($story))return [];
+ if(local_mode($story))return local_device_matches($story)?round_players($db,(int)$story['id']):[];
+ $member=round_member($story,writer_key());return $member!==null?[$member]:[];
+}
+function finale_preferences_state(mysqli $db,array $story):array{
+ $id=(int)$story['id'];$total=(int)$story['round_slots'];
+ $rows=$db->execute_query('SELECT kind,COUNT(*) AS submitted, SUM(choice=1) AS approved FROM finale_preferences WHERE story_id=? GROUP BY kind',[$id])->fetch_all(MYSQLI_ASSOC);
+ $state=['total'=>$total,'revision'=>(int)$story['consent_revision'],'public'=>!$story['is_private'],'cover'=>(bool)$story['use_pixabay'],'publication'=>['submitted'=>0,'approved'=>0],'coverVote'=>['submitted'=>0,'approved'=>0]];
+ foreach($rows as $row){$key=$row['kind']==='publication'?'publication':'coverVote';$state[$key]=['submitted'=>(int)$row['submitted'],'approved'=>(int)$row['approved']];}
+ return $state;
+}
+function finale_preference_vote(mysqli $db,int $id):void{
+ $publication=input('publication');$cover=input('cover');
+ if(!in_array($publication,['','0','1'],true)||!in_array($cover,['','0','1'],true)||($publication===''&&$cover===''))fail(422,'Wähle mindestens eine Option.');
+ $db->begin_transaction();try{
+  $story=find_story($db,$id,true);$seats=finale_preference_seats($db,$story);
+  if(!$seats){$db->rollback();fail(403,'Nur Mitspielende können entscheiden.');}
+  $seat=local_mode($story)?filter_var(input('seat'),FILTER_VALIDATE_INT):((int)$seats[0]['seat']);
+  if(!in_array($seat,array_map(fn($p)=>(int)$p['seat'],$seats),true)){$db->rollback();fail(403,'Spielposition nicht verfügbar.');}
+  foreach(['publication'=>$publication,'cover'=>$cover] as $kind=>$value)if($value!=='')$db->execute_query('INSERT INTO finale_preferences(story_id,seat,kind,choice) VALUES (?,?,?,?) ON DUPLICATE KEY UPDATE choice=VALUES(choice)',[$id,$seat,$kind,(int)$value]);
+  $state=finale_preferences_state($db,$story);
+  $all=count(round_players($db,$id))===$state['total']&&$state['total']>=2;
+  $public=$all&&$state['publication']['approved']===$state['total'];
+  $enabled=$all&&$state['coverVote']['approved']===$state['total'];
+  $reset=(bool)$story['use_pixabay']!==$enabled;
+  $db->execute_query('UPDATE stories SET is_private=?,use_pixabay=?,consent_revision=consent_revision+1,image_attempt_at=IF(?=1,0,image_attempt_at) WHERE id=?',[(int)!$public,(int)$enabled,(int)$reset,$id]);
+  if(!$enabled)$db->execute_query('DELETE FROM story_images WHERE story_id=?',[$id]);
+  $db->commit();
  }catch(Throwable $e){$db->rollback();throw $e;}
 }

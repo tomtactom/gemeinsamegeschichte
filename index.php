@@ -6,7 +6,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 }
 $myRounds=[];$identity=remembered_player()?writer_key():null;
 if($identity!==null)$myRounds=$conn->execute_query("SELECT s.id,s.title,s.is_private,s.owner_writer,s.status,s.title_pending,s.decision_pending,s.round_slots,s.round_started FROM stories s WHERE s.owner_writer=? OR (s.owner_writer IS NOT NULL AND EXISTS (SELECT 1 FROM round_players p WHERE p.story_id=s.id AND p.writer=?)) ORDER BY s.id DESC LIMIT 50",[$identity,$identity])->fetch_all(MYSQLI_ASSOC);
-$result = $conn->query("SELECT id, owner_writer, title, play_mode, game_mode, sentences_per_turn, CASE WHEN round_slots>0 AND round_started=0 AND status='ongoing' THEN 'lobby' WHEN title_pending=1 AND status='completed' THEN 'titles' WHEN decision_pending=1 AND status='ongoing' THEN 'decision' ELSE status END AS status FROM stories WHERE is_private = 0 ORDER BY created_at DESC, id DESC");
+$result = $conn->query("SELECT id, owner_writer, title, play_mode, game_mode, sentences_per_turn, CASE WHEN round_slots>0 AND round_started=0 AND status='ongoing' THEN 'lobby' WHEN title_pending=1 AND status='completed' THEN 'titles' WHEN decision_pending=1 AND status='ongoing' THEN 'decision' ELSE status END AS status FROM stories WHERE is_private = 0 AND status='completed' AND title_pending=0 ORDER BY created_at DESC, id DESC");
 page_start('Gemeinsam Geschichten schreiben',['index'=>true,'path'=>'index.php','description'=>'Das kreative Multiplayer-Schreibspiel: Schreibt gemeinsam Satz für Satz, gebt eigene Titel ab und entdeckt die fertige Geschichte. Am selben Gerät oder online.']);
 ?>
 <section class="hero landing-hero">
@@ -18,7 +18,7 @@ page_start('Gemeinsam Geschichten schreiben',['index'=>true,'path'=>'index.php',
 <?php if (!$result->num_rows): ?>
 <div class="panel empty-state illustrated-empty"><?php story_art('new-round','small'); ?><h3>Hier beginnt etwas Neues.</h3><p>Aktuell gibt es keine öffentlichen Geschichten.</p><a href="create_story.php">Die erste Geschichte erstellen →</a></div>
 <?php else: ?>
-<div class="filter-bar" id="story-filter" hidden><div><label for="story-search">Geschichte finden</label><input id="story-search" type="search" placeholder="Titel suchen …"></div><div><label for="status-filter">Status</label><select id="status-filter"><option value="">Alle</option><option value="lobby">Wartet auf Mitspielende</option><option value="ongoing">Im Spiel</option><option value="titles">Titelrunde</option><option value="decision">Entscheidungsrunde</option><option value="completed">Abgeschlossen</option><option value="locked">Pausiert</option></select></div><p id="filter-count" class="hint" role="status"></p><button type="button" class="secondary" id="clear-filter" hidden>Filter zurücksetzen</button></div>
+<div class="filter-bar" id="story-filter" hidden><div><label for="story-search">Geschichte finden</label><input id="story-search" type="search" placeholder="Titel suchen …"></div><p id="filter-count" class="hint" role="status"></p><button type="button" class="secondary" id="clear-filter" hidden>Filter zurücksetzen</button></div>
 <div class="story-list">
 <?php while ($row = $result->fetch_assoc()): ?>
 <article class="panel story-card" data-story-status="<?= escape($row['status']) ?>">

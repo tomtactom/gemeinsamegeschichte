@@ -266,7 +266,7 @@ if (filter) {
         const query = search.value.trim().toLocaleLowerCase('de');
         let visible = 0;
         cards.forEach(card => {
-            const match = (!status.value || card.dataset.storyStatus === status.value) &&
+            const match = (!status || !status.value || card.dataset.storyStatus === status.value) &&
                 card.querySelector('h3').textContent.toLocaleLowerCase('de').includes(query);
             card.hidden = !match;
             if (match) visible++;
@@ -275,7 +275,7 @@ if (filter) {
         empty.hidden = visible !== 0;
     }
     search.addEventListener('input', apply);
-    status.addEventListener('change', apply);
+    status?.addEventListener('change', apply);
     apply();
 }
 const adminStatus = document.getElementById('status');
@@ -350,7 +350,7 @@ if(creator){
     const summary=()=>{
         const e=creator.elements;
         document.getElementById('preview-game').textContent=creator.querySelector('input[name="game_mode"]:checked')?.dataset.gameLabel||'Stille Post';
-        const q=document.getElementById('quick-summary');if(q)q.textContent=(e.is_private.value==='1'?'Privat':'Öffentlich')+' · '+e.sentences_per_turn.value+' Sätze pro Zug · '+e.rounds.value+' Durchläufe';
+        const q=document.getElementById('quick-summary');if(q)q.textContent=e.sentences_per_turn.value+' Sätze pro Zug · '+e.rounds.value+' Durchläufe';
     };
     creator.addEventListener('input',summary);creator.addEventListener('change',summary);summary();
     creator.addEventListener('submit',()=>{const button=document.getElementById('create-submit');button.disabled=true;button.textContent='Geschichte wird erstellt …';});

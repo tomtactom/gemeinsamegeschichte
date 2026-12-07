@@ -27,7 +27,7 @@ window.GGTurnEditor={split(text,valid){
 (()=>{
  const create=document.querySelector('.quick-create form');
  if(create){const random=document.getElementById('random-title'),titles=['Ein ganz normaler Dienstag','Das verschwundene Käsebrot','Als die Oma den Mond kaufte','Der Pinguin im Fahrstuhl','Eine Nachricht aus dem Kühlschrank','Der seltsamste Urlaub der Welt','Ein Unfall mit Kartoffelsalat','Niemand hatte damit gerechnet'];random.hidden=false;random.addEventListener('click',()=>{const options=titles.filter(t=>t!==create.elements.title.value);create.elements.title.value=options[Math.floor(Math.random()*options.length)];create.elements.title.dispatchEvent(new Event('input',{bubbles:true}));window.GGArt?.play(random.querySelector('img'),'dice');});
- const sync=()=>{document.getElementById('round-name').hidden=create.elements.play_mode.value!=='remote';document.getElementById('prompt-deck').hidden=create.elements.game_mode.value!=='dice';const image=document.getElementById('pixabay-setting');if(image){const privateRound=create.elements.is_private.value==='1';image.hidden=privateRound;image.querySelector('input').disabled=privateRound;}};create.addEventListener('change',sync);sync();}
+ const sync=()=>{document.getElementById('round-name').hidden=create.elements.play_mode.value!=='remote';document.getElementById('prompt-deck').hidden=create.elements.game_mode.value!=='dice';};create.addEventListener('change',sync);sync();}
  const copy=document.getElementById('copy-recovery');if(copy){copy.hidden=false;copy.addEventListener('click',async()=>{try{await navigator.clipboard.writeText(copy.closest('details').querySelector('code').textContent);document.getElementById('recovery-status').textContent='Verwaltungslink kopiert.';}catch{document.getElementById('recovery-status').textContent='Markiere und kopiere den Code manuell.';}});}
  const lobby=document.getElementById('round-lobby');
  if(lobby&&document.getElementById('lobby-count')){let busy=false;setInterval(async()=>{if(busy||document.hidden||!navigator.onLine)return;busy=true;try{const r=await fetch(lobby.dataset.stateUrl,{credentials:'same-origin',cache:'no-store',signal:AbortSignal.timeout(8000)});if(!r.ok)return;const state=await r.json();if(state.status!=='lobby'){location.reload();return;}if(!state.round)return;const p=state.round.players,el=document.getElementById('lobby-players');document.getElementById('lobby-count').textContent=p.length+' von '+state.round.slots+' dabei';const old=Array.from(el.children,li=>li.textContent);if(JSON.stringify(old)!==JSON.stringify(p.map(x=>x.name))){el.replaceChildren(...p.map((x,i)=>{const li=document.createElement('li');li.textContent=x.name;if(old[i]!==x.name)window.GGArt?.play(li,'arrive');return li;}));}const start=document.getElementById('lobby-start');if(start)start.disabled=p.length!==state.round.slots;const small=document.getElementById('lobby-small');if(small)small.hidden=p.length<2||p.length>=state.round.slots;}catch{}finally{busy=false;}},2500);}
@@ -75,3 +75,24 @@ window.GGTurnEditor={split(text,valid){
 })();
 
 if(typeof location!=='undefined'&&location.hash==='#delete-story'){const details=document.getElementById('delete-story');if(details)details.open=true;}
+
+(()=>{
+ const panel=document.getElementById('finale-preferences');if(!panel)return;
+ const badge=document.getElementById('publication-badge'),pub=document.getElementById('publication-progress'),cover=document.getElementById('cover-progress'),refresh=document.getElementById('preferences-refresh');
+ let timer,busy=false,failed=0;
+ const schedule=()=>{clearTimeout(timer);if(!document.hidden&&navigator.onLine)timer=setTimeout(poll,failed?15000:6000);};
+ async function poll(){if(busy||document.hidden||!navigator.onLine){schedule();return;}busy=true;try{
+ const r=await fetch(panel.dataset.url,{credentials:'same-origin',cache:'no-store',signal:AbortSignal.timeout(8000)});
+ if(r.status===403||r.status===404){location.reload();return;}if(!r.ok)throw Error();const state=await r.json();failed=0;
+ badge.textContent=state.public?'Öffentlich':'Privat';
+ pub.textContent=state.public?'Alle haben der Veröffentlichung zugestimmt.':state.publication.submitted+' von '+state.total+' Entscheidungen zur Veröffentlichung';
+ cover.textContent=state.cover?'Pixabay-Cover freigegeben':state.coverVote.submitted+' von '+state.total+' Entscheidungen zum Cover';
+ if((panel.dataset.public==='1')!==state.public||(panel.dataset.cover==='1')!==state.cover){
+  refresh.hidden=false;
+  if(!state.public){const share=document.getElementById('share-story');if(share)share.hidden=true;const fallback=document.getElementById('share-fallback');if(fallback)fallback.hidden=true;}
+  if(!state.cover){const img=document.getElementById('reading-cover-image');if(img)img.src=img.dataset.fallback;const credit=document.getElementById('cover-credit');if(credit)credit.textContent='Lokale Themenillustration';}
+ }
+ }catch{failed++;}finally{busy=false;schedule();}}
+ document.addEventListener('visibilitychange',()=>{if(document.hidden)clearTimeout(timer);else poll();});window.addEventListener('online',poll);window.addEventListener('offline',()=>clearTimeout(timer));schedule();
+ if(location.hash==='#finale-preferences')panel.open=true;
+})();

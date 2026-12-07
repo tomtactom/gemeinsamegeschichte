@@ -186,34 +186,17 @@ function analyze_and_set_background(mysqli $db, int $id, bool $force = false): v
     }
     try {
         $story = find_story($db, $id);
-        if ($story['is_private'] || !$story['use_pixabay'] || !story_revealed($story)) {
+        if (!$story['use_pixabay'] || !story_revealed($story) || ($story['is_private']&&!finale_preferences_managed($story))) {
             return;
         }
         // One automatic lookup per story per six hours, including failed lookups.
         $db->execute_query('UPDATE stories SET image_attempt_at=? WHERE id=? AND (image_attempt_at<? OR ?=1)',[time(),$id,time()-21600,(int)$force]);
         if ($db->affected_rows!==1) return;
-        $result = $db->execute_query('SELECT sentence FROM sentences WHERE story_id = ? ORDER BY id', [$id]);
-        $words = []; $pairs = [];
-        $stop = explode(' ', 'einen einem einer diese dieser hatte waren wurde konnte haben werden nicht seine ihren ihrem durch immer etwas plötzlich sagte fragte antwortete dachte gerade wieder selbst beiden danach damals bevor während einfach würde sollte wollte konnte bereits nichts alles ihnen einer einem schließlich dieser dieses damit ihnen genau zurück menschen geschichte');
-        while ($row = $result->fetch_assoc()) {
-            preg_match_all('/\p{L}{4,35}/u', mb_strtolower($row['sentence'], 'UTF-8'), $matches);
-            $tokens = array_values(array_unique(array_filter($matches[0], static fn($w) => !in_array($w, $stop, true))));
-            foreach ($tokens as $word) $words[$word] = ($words[$word] ?? 0) + 1;
-            for ($i=0; $i < min(12,count($tokens)); $i++) {
-                for ($j=$i+1; $j < min(12,count($tokens)); $j++) {
-                    $pair = [$tokens[$i],$tokens[$j]]; sort($pair);
-                    $keyPair = implode(' ', $pair);
-                    $pairs[$keyPair] = ($pairs[$keyPair] ?? 0) + 1;
-                }
-            }
-        }
-        arsort($words); arsort($pairs);
+        // Only a fixed, broad theme leaves the server. No user-authored terms or names.
         [,,$themeQuery] = story_theme(story_full_text($db,$id));
-        $queries = array_map(static fn($q)=>[$q,'de'],array_slice(array_keys($words),0,3));
-        if ($themeQuery!=='') array_unshift($queries,[$themeQuery,'en']);
-        // A broad illustration search is only used when specific results are unavailable.
-        $queries[]=['open book story','en'];
-        $queries = array_slice($queries,0,5);
+        $queries=$themeQuery!==''?[[$themeQuery,'en'],['open book story','en']]:[['open book story','en']];
+        $words=[];
+        $consentRevision=(int)($story['consent_revision']??0);
         $candidates=[];
         foreach ($queries as [$query,$lang]) {
             $cacheKey = hash('sha256','pixabay-photo-v3:' . hash('sha256',$key) . ':' . $lang . ':' . $query);
@@ -256,7 +239,13 @@ function analyze_and_set_background(mysqli $db, int $id, bool $force = false): v
             $info = $bytes === null ? false : @getimagesizefromstring($bytes);
             $mime = $info['mime'] ?? '';
             if (in_array($mime,['image/jpeg','image/png','image/webp'],true) && $info[0] <= 4096 && $info[1] <= 4096) {
-                $db->execute_query('INSERT INTO story_images(story_id,mime,image,source_url) VALUES (?,?,?,?) ON DUPLICATE KEY UPDATE mime=VALUES(mime),image=VALUES(image),source_url=VALUES(source_url)',[$id,$mime,$bytes,$candidate['source']]);
+                // Consent may be revoked while the network request is in flight.
+                $db->begin_transaction();
+                try{
+                    $latest=$db->execute_query('SELECT * FROM stories WHERE id=? FOR UPDATE',[$id])->fetch_assoc();
+                    if($latest&&story_revealed($latest)&&$latest['use_pixabay']&&(int)($latest['consent_revision']??0)===$consentRevision&&(!$latest['is_private']||finale_preferences_managed($latest)))$db->execute_query('INSERT INTO story_images(story_id,mime,image,source_url) VALUES (?,?,?,?) ON DUPLICATE KEY UPDATE mime=VALUES(mime),image=VALUES(image),source_url=VALUES(source_url)',[$id,$mime,$bytes,$candidate['source']]);
+                    $db->commit();
+                }catch(Throwable $e){$db->rollback();throw $e;}
                 break;
             }
         }

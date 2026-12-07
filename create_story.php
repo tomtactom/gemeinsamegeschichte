@@ -19,10 +19,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $quorum=$game==='decision'&&$mode==='remote'?local_player_count(input('decision_quorum')?:'2'):2;
     $localCount = $mode==='remote'?2:local_player_count(input('local_count') ?: '2');
     $admin = input('admin_password');
-    $private = input('is_private') === '1';
+    $private = true; // New stories always start private, including compatibility requests.
     $size = turn_size(input('sentences_per_turn') ?: '2');
     $finish = input('participant_finish') === '1';
-    $pixabay = input('use_pixabay') === '1';
+    $pixabay = false; // Independent consent is collected in the finale.
     if($quick){
         $slots=local_player_count(input('round_slots')?:'2');$rounds=filter_var(input('rounds')?:'2',FILTER_VALIDATE_INT,['options'=>['min_range'=>1,'max_range'=>10]]);$deck=input('prompt_deck')?:'mixed';$titles=input('title_round_enabled')==='1';$name=clean_player_name(input('player_name')?:'Person 1');
         $participant='';$noPassword=true;$generated=true;$admin=bin2hex(random_bytes(32));
@@ -78,8 +78,8 @@ page_start('Neue Geschichte erstellen',['index'=>true,'path'=>'create_story.php'
 <div id="local-count-field" hidden><input type="hidden" name="local_count" value="2"></div>
 <details class="quick-advanced" <?= $error!==''?'open':'' ?>><summary>Weitere Einstellungen</summary>
 <section class="creation-step" id="create-rules"><div class="field-heading"><h3>Rundenlänge</h3><?php info_tip('Rundenlänge','Ein Durchlauf bedeutet: Jede Person schreibt einmal. Die Geschichte endet automatisch nach der gewählten Anzahl.'); ?></div><label for="rounds">Durchläufe pro Person</label><input id="rounds" type="number" name="rounds" min="1" max="10" value="<?= escape($rounds??2) ?>" required><label for="turn-size">Sätze pro Zug</label><div class="numeric-control"><button type="button" data-step="-1" aria-label="Einen Satz weniger" hidden>−</button><input id="turn-size" name="sentences_per_turn" type="number" min="1" max="20" required value="<?= escape($size??2) ?>"><button type="button" data-step="1" aria-label="Einen Satz mehr" hidden>+</button></div><label class="check"><input type="checkbox" name="participant_finish" value="1" <?= $finish?'checked':'' ?>> Früher gemeinsam beenden</label><label class="check"><input type="checkbox" name="title_round_enabled" value="1" <?= $titles?'checked':'' ?>> Verdeckte Titelrunde vor dem Lesen</label></section>
-<section class="creation-step" id="create-visibility"><div class="field-heading"><h3>Sichtbarkeit</h3><?php info_tip('Sichtbarkeit','Private Geschichten sind nur für Eingeladene sichtbar. Öffentliche Geschichten sind nach dem Finale für alle lesbar. Mitspielen erfolgt über den Einladungslink.'); ?></div><div class="visibility-options"><label class="choice"><input type="radio" name="is_private" value="1" <?= $private?'checked':'' ?>><span><strong>Privat</strong><small>Nur für Eingeladene.</small></span></label><label class="choice"><input type="radio" name="is_private" value="0" <?= !$private?'checked':'' ?>><span><strong>Öffentlich</strong><small>Die fertige Geschichte ist für alle lesbar.</small></span></label></div><label class="check" id="pixabay-setting"><input type="checkbox" name="use_pixabay" value="1" <?= $pixabay?'checked':'' ?>> Pixabay-Cover suchen (öffentlich)</label></section>
 
-</details><div class="creation-submit"><p class="hint" id="quick-summary">Privat · 2 Sätze pro Zug · 2 Durchläufe</p><button id="create-submit" class="action-primary" type="submit">Losspielen →</button></div></form>
+
+</details><div class="creation-submit"><p class="hint" id="quick-summary">2 Sätze pro Zug · 2 Durchläufe</p><button id="create-submit" class="action-primary" type="submit">Losspielen →</button><p class="hint">Eure Geschichte bleibt privat, bis ihr gemeinsam im Finale entscheidet.</p></div></form>
 </div>
 <?php page_end(); ?>

@@ -32,6 +32,8 @@ CREATE TABLE IF NOT EXISTS stories (
     local_device CHAR(64) CHARACTER SET ascii COLLATE ascii_bin NULL,
     access_key CHAR(64) CHARACTER SET ascii COLLATE ascii_bin NULL,
     owner_writer CHAR(64) CHARACTER SET ascii COLLATE ascii_bin NULL,
+    consent_managed BOOLEAN NOT NULL DEFAULT FALSE,
+    consent_revision INT UNSIGNED NOT NULL DEFAULT 0,
     INDEX story_owner (owner_writer),
     participant_finish BOOLEAN NOT NULL DEFAULT FALSE,
     use_pixabay BOOLEAN NOT NULL DEFAULT TRUE,
@@ -123,4 +125,9 @@ CREATE TABLE IF NOT EXISTS sentence_authors (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 CREATE TABLE IF NOT EXISTS mission_challenges (
  story_id INT NOT NULL, writer CHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL, PRIMARY KEY(story_id,writer), FOREIGN KEY(story_id) REFERENCES stories(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS finale_preferences (
+ story_id INT NOT NULL, seat TINYINT UNSIGNED NOT NULL, kind ENUM('publication','cover') NOT NULL, choice BOOLEAN NOT NULL,
+ PRIMARY KEY(story_id,seat,kind), FOREIGN KEY(story_id,seat) REFERENCES round_players(story_id,seat) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
