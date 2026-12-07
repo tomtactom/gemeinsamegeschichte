@@ -4,9 +4,9 @@
     const filter=document.getElementById('clear-filter');
     if(filter){
         const search=document.getElementById('story-search'),status=document.getElementById('status-filter');
-        const sync=()=>{filter.hidden=!search.value&&!status.value;};
-        filter.addEventListener('click',()=>{search.value='';status.value='';search.dispatchEvent(new Event('input',{bubbles:true}));sync();search.focus();});
-        search.addEventListener('input',sync);status.addEventListener('change',sync);sync();
+        const sync=()=>{filter.hidden=!search.value&&!status?.value;};
+        filter.addEventListener('click',()=>{search.value='';if(status)status.value='';search.dispatchEvent(new Event('input',{bubbles:true}));sync();search.focus();});
+        search.addEventListener('input',sync);status?.addEventListener('change',sync);sync();
     }
     const card=document.querySelector('.hero-stage');
     if(card&&!reduced.matches&&matchMedia('(hover: hover) and (pointer: fine)').matches){

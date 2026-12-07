@@ -79,7 +79,7 @@ if(typeof location!=='undefined'&&location.hash==='#delete-story'){const details
 (()=>{
  const panel=document.getElementById('finale-preferences');if(!panel)return;
  const badge=document.getElementById('publication-badge'),pub=document.getElementById('publication-progress'),cover=document.getElementById('cover-progress'),refresh=document.getElementById('preferences-refresh');
- let timer,busy=false,failed=0;
+ let timer,busy=false,failed=0,polling=null;
  const schedule=()=>{clearTimeout(timer);if(!document.hidden&&navigator.onLine)timer=setTimeout(poll,failed?15000:6000);};
  const render=state=>{
   panel.dataset.currentCover=state.cover?'1':'0';
@@ -102,22 +102,22 @@ if(typeof location!=='undefined'&&location.hash==='#delete-story'){const details
   }else refresh.hidden=true;
   return changed;
  };
- async function poll(){if(busy||document.hidden||!navigator.onLine){schedule();return;}busy=true;try{
- const r=await fetch(panel.dataset.url,{credentials:'same-origin',cache:'no-store',signal:AbortSignal.timeout(8000)});
- if(r.status===403||r.status===404){location.reload();return;}if(!r.ok)throw Error();render(await r.json());failed=0;
- }catch{failed++;}finally{busy=false;schedule();}}
+ async function poll(){if(busy||polling||document.hidden||!navigator.onLine){schedule();return;}polling=new AbortController();const controller=polling;const timeout=setTimeout(()=>controller.abort(),8000);try{
+ const r=await fetch(panel.dataset.url,{credentials:'same-origin',cache:'no-store',signal:controller.signal});
+ if(controller.signal.aborted)return;if(r.status===403||r.status===404){location.reload();return;}if(!r.ok)throw Error();const state=await r.json();if(!controller.signal.aborted){render(state);failed=0;}
+ }catch{if(!controller.signal.aborted)failed++;}finally{clearTimeout(timeout);if(polling===controller)polling=null;schedule();}}
  for(const form of panel.querySelectorAll('.finale-choice-row')){
   form.addEventListener('submit',async e=>{
    const button=e.submitter;if(!button?.classList.contains('finale-choice'))return;
    e.preventDefault();if(busy)return;
-   busy=true;clearTimeout(timer);
+   busy=true;clearTimeout(timer);polling?.abort();
    const fields=new URLSearchParams(new FormData(form));fields.set(button.name,button.value);fields.set('format','json');
    const buttons=panel.querySelectorAll('.finale-choice');buttons.forEach(b=>b.disabled=true);
    try{
     const r=await fetch(form.action,{method:'POST',credentials:'same-origin',body:fields,signal:AbortSignal.timeout(10000)});
-    if(!r.ok)throw Error();const state=await r.json();failed=0;
+    if(!r.ok)throw Error();const state=await r.json();failed=0;const note=document.getElementById('preferences-error');if(note)note.hidden=true;
     if(render(state)){location.hash='finale-preferences';location.reload();return;}
-   }catch{failed++;refresh.hidden=false;}finally{busy=false;buttons.forEach(b=>b.disabled=false);schedule();}
+   }catch{failed++;const note=document.getElementById('preferences-error');if(note)note.hidden=false;refresh.hidden=false;}finally{busy=false;buttons.forEach(b=>b.disabled=false);schedule();}
   });
  }
  document.addEventListener('visibilitychange',()=>{if(document.hidden)clearTimeout(timer);else poll();});window.addEventListener('online',poll);window.addEventListener('offline',()=>clearTimeout(timer));schedule();
