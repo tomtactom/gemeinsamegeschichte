@@ -67,3 +67,9 @@ window.GGTurnEditor={split(text,valid){
  window.addEventListener('online',()=>{poll();schedule();});window.addEventListener('offline',()=>{clearTimeout(timer);setMessage('Verbindung unterbrochen.');});
  poll();schedule();
 })();
+
+(()=>{
+ const form=document.getElementById('owner-recovery-form');if(!form)return;
+ const match=location.hash.match(/^#recover=([a-f0-9]{64})$/);
+ if(match){form.elements.recovery.value=match[1];form.hidden=false;history.replaceState(null,'',location.pathname+location.search);}
+})();

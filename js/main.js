@@ -217,7 +217,7 @@ document.querySelectorAll('input[type="password"]').forEach(input => {
     wrap.append(toggle);
 });
 const createForm = document.querySelector('.create-form');
-if (createForm) {
+if (createForm?.elements.participation_password && createForm?.elements.admin_password) {
     const a = createForm.elements.participation_password;
     const b = createForm.elements.admin_password;
     const warning = document.getElementById('password-match');

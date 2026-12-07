@@ -25,16 +25,18 @@ function round_info(mysqli $db,array $s):?array{
 function round_recovery(array $s):?string{if(!authorized($s,'admin'))return null;$id=(int)$s['id'];$secret=$_SESSION['round_recovery'][$id]??null;unset($_SESSION['round_recovery'][$id]);return is_string($secret)?$secret:null;}
 function random_story_title():string{$titles=['Ein ganz normaler Dienstag','Das verschwundene Käsebrot','Als die Oma den Mond kaufte','Der Pinguin im Fahrstuhl','Eine Nachricht aus dem Kühlschrank','Der seltsamste Urlaub der Welt','Das Geheimnis der letzten Straßenbahn','Ein Unfall mit Kartoffelsalat','Der Besuch um Mitternacht','Niemand hatte damit gerechnet'];return $titles[random_int(0,count($titles)-1)];}
 function round_create(mysqli $db,array $s,string $admin,bool $remember,array $roster=[],?int $parent=null):int{
+ remember_player();$owner=writer_key();
  $db->begin_transaction();try{
  $db->execute_query('INSERT INTO stories (title,participation_password_hash,admin_password_hash,is_private,sentences_per_turn,participant_finish,use_pixabay,play_mode,local_count,access_key,game_mode,game_seed,decision_quorum,round_slots,round_started,max_sentences,decision_every,prompt_deck,title_round_enabled) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,0,?,?,?,?)',[$s['title'],$s['participant']===''?'':hash_story_password($s['participant']),hash_story_password($admin),(int)$s['private'],(int)$s['size'],(int)$s['finish'],(int)$s['pixabay'],$s['mode'],(int)$s['slots'],$s['private']&&$s['participant']===''?bin2hex(random_bytes(32)):null,$s['game'],bin2hex(random_bytes(32)),(int)$s['slots'],(int)$s['slots'],$s['max'],(int)$s['every'],$s['deck'],(int)$s['titles']]);
  $id=(int)$db->insert_id;
+ $db->execute_query('UPDATE stories SET owner_writer=?,access_key=?,participation_password_hash=\'\' WHERE id=?',[$owner,bin2hex(random_bytes(32)),$id]);
  if($s['mode']==='remote'){
   if($roster)foreach($roster as $m)$db->execute_query('INSERT INTO round_players(story_id,seat,writer,name) VALUES (?,?,?,?)',[$id,$m['seat'],$m['writer'],$m['name']]);
   else $db->execute_query('INSERT INTO round_players(story_id,seat,writer,name) VALUES (?,1,?,?)',[$id,writer_key(),$s['name']]);
  }else if($roster){$new=find_story($db,$id);foreach($roster as $m)$db->execute_query('INSERT INTO round_players(story_id,seat,writer,name) VALUES (?,?,?,?)',[$id,$m['seat'],local_seat_writer($new,(int)$m['seat']),$m['name']]);}
  if($parent!==null)$db->execute_query('UPDATE stories SET next_round_id=? WHERE id=?',[$id,$parent]);
  $db->commit();}catch(Throwable $e){$db->rollback();throw $e;}
- $story=find_story($db,$id);grant($story,'admin');if($story['is_private']&&no_participation_password($story))$_SESSION['open_story'][$id]=$story['access_key'];elseif(!no_participation_password($story))grant($story,'participation');if($remember)$_SESSION['round_recovery'][$id]=$admin;return $id;
+ $story=find_story($db,$id);$_SESSION['open_story'][$id]=$story['access_key'];$_SESSION['round_recovery'][$id]=$admin;return $id;
 }
 function round_label(array $s):string{if(!quick_round($s))return '';$turn=(int)$s['turn_count']+1;$goal=$s['max_sentences']===null?null:(int)ceil((int)$s['max_sentences']/(int)$s['sentences_per_turn']);return $goal===null?'Zug '.$turn:'Zug '.min($turn,$goal).' von '.$goal;}
 function round_guess_token(int $id,string $writer):string{return hash('sha256','guess:'.$id.':'.$writer);}

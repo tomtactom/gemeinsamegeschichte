@@ -69,13 +69,14 @@ function grant(array $story, string $role): void {
 }
 
 function authorized(array $story, string $role): bool {
+    if(link_round($story))return $role==='admin'&&round_owner($story);
     $entry = $_SESSION['grants'][$role][(int)$story['id']] ?? null;
     return is_array($entry) && $entry['expires'] >= time()
         && hash_equals($entry['proof'], hash('sha256', $story[$role . '_password_hash']));
 }
 
 function can_read(array $story): bool {
-    return !(bool)$story['is_private'] || can_write($story);
+    return (!(bool)$story['is_private']&&(!link_round($story)||story_revealed($story))) || can_write($story);
 }
 
 function can_write(array $story): bool {
@@ -107,6 +108,7 @@ function rate_limit(mysqli $db, string $scope, int $limit, int $seconds = 900, b
 }
 
 function login(mysqli $db, array $story, string $role, string $password): bool {
+    if(link_round($story))return false;
     rate_limit($db, 'login:' . $role, 30);
     rate_limit($db, 'login:' . $role . ':' . $story['id'], 8);
     if (!verify_story_password($password, $story[$role . '_password_hash'])) {
@@ -359,9 +361,40 @@ function error_notice(string $error): void {
 
 
 // Stable for this browser session, including login/logout session-ID rotation.
+// A bearer secret in a host-only HttpOnly cookie; only its SHA-256 digest is stored with rounds.
+function player_secret_valid(mixed $value):bool{
+    return is_string($value)&&preg_match('/\A[a-f0-9]{64}\z/D',$value)===1;
+}
+function player_cookie_name():string{return 'gg_player_v1';}
+function player_cookie_path():string{
+    $dir=str_replace('\\','/',dirname((string)($_SERVER['SCRIPT_NAME']??'/index.php')));
+    return rtrim($dir,'/').'/';
+}
+function restore_player_identity():void{
+    $secret=$_COOKIE[player_cookie_name()]??null;
+    if(!player_secret_valid($secret))return;
+    if(isset($_SESSION['writer_key'])&&!hash_equals((string)$_SESSION['writer_key'],$secret)){
+        // A replaced identity cannot inherit the previous identity's access grants or handoff state.
+        $_SESSION=[];session_regenerate_id(true);
+    }
+    $_SESSION['writer_key']=$secret;
+}
+function remember_player():void{
+    if(!player_secret_valid($_SESSION['writer_key']??null))$_SESSION['writer_key']=bin2hex(random_bytes(32));
+    $secure=isset($_SERVER['HTTPS'])&&strtolower((string)$_SERVER['HTTPS'])!=='off'&&$_SERVER['HTTPS']!=='';
+    setcookie(player_cookie_name(),$_SESSION['writer_key'],['expires'=>time()+365*86400,'path'=>player_cookie_path(),'secure'=>$secure,'httponly'=>true,'samesite'=>'Lax']);
+    // Also available during this request; never expose the value to frontend scripts.
+    $_COOKIE[player_cookie_name()]=$_SESSION['writer_key'];
+}
+function remembered_player():bool{return player_secret_valid($_COOKIE[player_cookie_name()]??null);}
 function writer_key(): string {
-    $_SESSION['writer_key'] ??= bin2hex(random_bytes(32));
+    if(!player_secret_valid($_SESSION['writer_key']??null))$_SESSION['writer_key']=bin2hex(random_bytes(32));
     return hash('sha256', $_SESSION['writer_key']);
+}
+function link_round(array $story):bool{return !empty($story['owner_writer']);}
+function round_owner(array $story):bool{return link_round($story)&&hash_equals((string)$story['owner_writer'],writer_key());}
+function owner_backup_url(array $story,string $secret):string{
+    return story_url((int)$story['id'],true).'#recover='.rawurlencode($secret);
 }
 
 // One field represents one explicitly closed sentence. Decimal dots and a
@@ -519,6 +552,13 @@ function no_participation_password(array $story): bool {
     return $story['participation_password_hash'] === '';
 }
 function open_story_access(array $story): bool {
+    if(link_round($story)){
+        if(round_owner($story))return true;
+        if(!local_mode($story)&&round_member($story,writer_key())!==null)return true;
+        if(local_mode($story)&&local_device_matches($story))return true;
+        $key=$story['access_key']??null;$proof=$_SESSION['open_story'][(int)$story['id']]??null;
+        return is_string($key)&&$key!==''&&is_string($proof)&&hash_equals($key,$proof);
+    }
     if (!no_participation_password($story)) return false;
     if (!$story['is_private']) return true;
     $key = $story['access_key'] ?? null;
@@ -527,14 +567,20 @@ function open_story_access(array $story): bool {
 }
 function accept_story_link(array $story): void {
     $provided = $_GET['key'] ?? null;
-    if (no_participation_password($story) && $story['is_private'] && is_string($provided) &&
+    if (no_participation_password($story) && (link_round($story)||$story['is_private']) && is_string($provided) &&
         is_string($story['access_key']) && hash_equals($story['access_key'],$provided)) {
+        if(link_round($story)){
+            remember_player();
+            $_SESSION['open_story'][(int)$story['id']]=$provided;
+            // Keep the secret out of the visible address and subsequent navigation.
+            if(($_SERVER['REQUEST_METHOD']??'')==='GET'&&!isset($_GET['view']))redirect(story_url((int)$story['id']));
+        }
         $_SESSION['open_story'][(int)$story['id']] = $provided;
     }
 }
 function share_story_url(array $story): string {
     $url = story_url((int)$story['id']);
-    if ($story['is_private'] && no_participation_password($story) && can_write($story) && !empty($story['access_key'])) {
+    if ((link_round($story)||$story['is_private']) && no_participation_password($story) && can_write($story) && !empty($story['access_key'])) {
         $url .= '&key='.rawurlencode($story['access_key']);
     }
     return $url;

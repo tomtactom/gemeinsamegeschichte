@@ -55,6 +55,7 @@ session_set_cookie_params(['lifetime'=>0,'path'=>'/','domain'=>'','secure'=>!$lo
 if (!session_start()) {
     fail(500, 'Sitzung konnte nicht gestartet werden.');
 }
+restore_player_identity();
 $_SESSION['csrf'] ??= bin2hex(random_bytes(32));
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     csrf_check();

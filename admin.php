@@ -6,12 +6,46 @@ $story = find_story($conn, $id);
 $error = '';
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $action = input('action');
-    if ($action === 'login') {
+    if ($action === 'recover_owner') {
+        if(!link_round($story))fail(403,'Verwaltungslink nicht verfügbar.');
+        rate_limit($conn,'owner-recovery:'.$id,8,900);
+        $secret=input('recovery');
+        if(!player_secret_valid($secret)||!verify_story_password($secret,$story['admin_password_hash']))fail(403,'Verwaltungslink ungültig oder bereits verwendet.');
+        remember_player();$newSecret=bin2hex(random_bytes(32));
+        $conn->begin_transaction();
+        try{
+            $locked=find_story($conn,$id,true);
+            if(!link_round($locked)||!hash_equals($story['admin_password_hash'],$locked['admin_password_hash'])){$conn->rollback();fail(409,'Der Verwaltungslink wurde bereits geändert.');}
+            $conn->execute_query('UPDATE stories SET owner_writer=?,admin_password_hash=? WHERE id=?',[writer_key(),hash_story_password($newSecret),$id]);
+            $conn->commit();
+        }catch(Throwable $e){$conn->rollback();throw $e;}
+        $_SESSION['round_recovery'][$id]=$newSecret;
+        redirect(story_url($id,true),'Verwaltung wiederhergestellt. Sichere den neuen privaten Verwaltungslink.');
+    } elseif ($action === 'renew_recovery') {
+        if(!link_round($story)||!round_owner($story))fail(403,'Nur die Spielleitung.');
+        $secret=bin2hex(random_bytes(32));
+        $conn->begin_transaction();try{
+            $locked=find_story($conn,$id,true);if(!round_owner($locked)){$conn->rollback();fail(403,'Verwaltungszugang erforderlich.');}
+            $conn->execute_query('UPDATE stories SET admin_password_hash=? WHERE id=?',[hash_story_password($secret),$id]);$conn->commit();
+        }catch(Throwable $e){$conn->rollback();throw $e;}
+        $_SESSION['round_recovery'][$id]=$secret;redirect(story_url($id,true));
+    } elseif ($action === 'delete_story') {
+        if(!authorized($story,'admin'))fail(403,'Nur die Spielleitung kann die Geschichte löschen.');
+        if(input('confirm_delete')!=='1')fail(422,'Bestätige die endgültige Löschung.');
+        $conn->begin_transaction();try{
+            $locked=find_story($conn,$id,true);if(!authorized($locked,'admin')){$conn->rollback();fail(403,'Verwaltungszugang erforderlich.');}
+            $conn->execute_query('UPDATE stories SET next_round_id=NULL WHERE next_round_id=?',[$id]);
+            $conn->execute_query('DELETE FROM stories WHERE id=?',[$id]);$conn->commit();
+        }catch(Throwable $e){$conn->rollback();throw $e;}
+        unset($_SESSION['open_story'][$id],$_SESSION['grants']['admin'][$id],$_SESSION['grants']['participation'][$id],$_SESSION['round_recovery'][$id],$_SESSION['local_ready'][$id],$_SESSION['dice_rolls'][$id]);
+        redirect('index.php','Geschichte gelöscht.');
+    } elseif ($action === 'login') {
         if (login($conn, $story, 'admin', input('admin_password'))) {
             redirect(story_url($id, true));
         }
         $error = 'Admin-Passwort nicht korrekt.';
     } elseif ($action === 'logout') {
+        if(link_round($story))fail(403,'Die Verwaltung ist an diesen Browser gebunden.');
         unset($_SESSION['grants']['admin'][$id]);
         session_regenerate_id(true);
         redirect(story_url($id, true));
@@ -56,12 +90,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         try{
             $story=find_story($conn,$id);$new=(int)($story['next_round_id']??0);
             if(!$new){
-                rate_limit($conn,'create',10);$admin=bin2hex(random_bytes(16));
+                rate_limit($conn,'create',10);$admin=bin2hex(random_bytes(32));
                 $new=round_create($conn,['title'=>random_story_title(),'participant'=>'','private'=>true,'size'=>(int)$story['sentences_per_turn'],'finish'=>(bool)$story['participant_finish'],'pixabay'=>false,'mode'=>$story['play_mode'],'slots'=>(int)$story['round_slots'],'game'=>game_mode($story),'max'=>$story['max_sentences'],'every'=>(int)$story['decision_every'],'deck'=>$story['prompt_deck'],'titles'=>(bool)$story['title_round_enabled'],'name'=>'Person 1'],$admin,true,round_players($conn,$id),$id);
             }
         }finally{$conn->execute_query('SELECT RELEASE_LOCK(?)',[$lock]);}
         $target=find_story($conn,$new);
-        if(!authorized($target,'admin'))grant($target,'admin');
+        if(!authorized($target,'admin')){if(link_round($target))fail(403,'Verwaltungszugang zur Folgerunde erforderlich.');grant($target,'admin');}
         if(no_participation_password($target))$_SESSION['open_story'][$new]=$target['access_key'];
         redirect(story_url($new),'Neue Runde bereit. Die bisherige Online-Gruppe findet den Einstieg im Finale.');
     } elseif ($action === 'update') {
@@ -109,7 +143,9 @@ page_start($authorized ? 'Verwaltung: ' . $story['title'] : 'Geschichte verwalte
 ?>
 <div class="page-intro art-heading"><div><p class="eyebrow">Rundenverwaltung</p><h1><?= escape($authorized ? $story['title'] : 'Geschichte verwalten') ?></h1></div><?php story_art('admin','small'); ?></div>
 <?php error_notice($error); ?>
-<?php if (!$authorized): ?>
+<?php if (!$authorized&&link_round($story)): ?>
+<section class="panel"><h2>Diese Runde gehört einem anderen Browser.</h2><p>Öffne deinen privaten Verwaltungslink, falls du die Runde erstellt hast.</p><form method="post" id="owner-recovery-form" action="<?= escape(story_url($id,true)) ?>" hidden><?php csrf_field(); ?><input type="hidden" name="action" value="recover_owner"><input type="hidden" name="recovery" id="owner-recovery-token"><p>Damit überträgst du die Verwaltung auf diesen Browser. Der alte Verwaltungslink wird ungültig.</p><button type="submit">Verwaltung wiederherstellen</button></form></section>
+<?php elseif (!$authorized): ?>
 <form method="post" action="<?= escape(story_url($id, true)) ?>" class="panel">
 <?php csrf_field(); ?><input type="hidden" name="action" value="login">
 <label for="admin-password">Admin-Passwort</label>
@@ -119,11 +155,11 @@ page_start($authorized ? 'Verwaltung: ' . $story['title'] : 'Geschichte verwalte
 <?php else: ?>
 <div class="admin-layout"><div class="admin-primary">
 <section class="panel admin-overview">
-<h2>Übersicht</h2>
+<h2>Übersicht</h2><?php if(link_round($story)): ?><p class="hint">Du leitest diese Spielrunde. Dein Browser merkt sich den Zugang.</p><?php endif; ?>
 <div class="admin-stats"><div><span>Status</span><strong><?= escape(status_label(story_phase($story))) ?></strong></div><div><span>Sichtbarkeit</span><strong><?= $story['is_private']?'Privat':'Öffentlich' ?></strong></div><div><span>Gespeicherte Sätze</span><strong><?= contribution_count($conn,$id) ?></strong></div></div>
 <p>Spielvariante: <strong><?= escape(game_modes()[game_mode($story)][0]) ?></strong><?php if(game_mode($story)==='decision'): ?> · <?= game_vote_target($story) ?> Stimmen je Entscheidung<?php endif; ?></p><p><?= local_mode($story) ? 'Ein gemeinsames Gerät · '.(int)$story['local_count'].' Personen' : 'Mehrere Geräte · Online-Multiplayer' ?></p>
-<p><?= no_participation_password($story) ? ($story['is_private'] ? 'Der geheime Link gewährt Zugang. Teile ihn nur mit eingeladenen Personen.' : 'Teilnahme ohne Passwort möglich.') : 'Teile den Link und das Teilnahme-Passwort getrennt.' ?></p>
-<div class="inline-actions"><a class="button" href="<?= escape(share_story_url($story)) ?>">Zur Schreibseite →</a><button type="button" class="button secondary" data-copy-link="<?= escape(share_story_url($story)) ?>" hidden>Einladungslink kopieren</button></div><p class="hint copy-feedback" role="status"></p>
+<p><?= link_round($story)?'Mitspielen über den Einladungslink.':(no_participation_password($story) ? ($story['is_private'] ? 'Der geheime Link gewährt Zugang. Teile ihn nur mit eingeladenen Personen.' : 'Teilnahme ohne Passwort möglich.') : 'Teile den Link und das Teilnahme-Passwort getrennt.') ?></p>
+<div class="inline-actions"><a class="button" href="<?= escape(story_url($id)) ?>">Zur Schreibseite →</a><button type="button" class="button secondary" data-copy-link="<?= escape(share_story_url($story)) ?>" hidden>Einladungslink kopieren</button></div><p class="hint copy-feedback" role="status"></p>
 </section>
 <?php if (story_phase($story)==='titles'): ?><section class="panel"><h2>Titelrunde läuft</h2><p>Der Volltext bleibt bis zur letzten Titelabgabe verborgen.</p></section><?php endif; ?>
 <?php if (story_revealed($story) && !$story['is_private'] && $story['use_pixabay']): ?><form method="post" class="panel" action="<?= escape(story_url($id,true)) ?>"><?php csrf_field(); ?><input type="hidden" name="action" value="refresh_image"><h2>Illustration</h2><p class="hint">Pixabay-Bild anhand des Geschichtentextes erneut suchen.</p><button type="submit" class="secondary">Bild suchen / aktualisieren</button></form><?php endif; ?>
@@ -159,7 +195,9 @@ page_start($authorized ? 'Verwaltung: ' . $story['title'] : 'Geschichte verwalte
 <p id="finish-warning" class="notice" hidden>Beim Abschließen beginnt die verdeckte Titelrunde. Danach kann die Geschichte nicht weitergeschrieben werden.</p>
 <button type="submit">Änderungen speichern</button>
 </form>
-</div><aside class="panel admin-aside"><p class="eyebrow">Alles im Blick</p><h2>Deine Runde begleiten</h2><p>Teile den Einladungslink, passe die Spielregeln an und starte die Titelrunde, wenn eure Geschichte fertig ist.</p><a href="how-to.php#faq">Hilfe zur Verwaltung →</a><form method="post" action="<?= escape(story_url($id, true)) ?>"><?php csrf_field(); ?><button class="action-quiet" type="submit" name="action" value="logout">Verwaltung abmelden</button></form></aside></div>
+<section class="panel"><details id="delete-story"><summary>Geschichte löschen</summary><p>Alle Sätze, Titel, Abstimmungen, Bilder und gespeicherten Audiodaten dieser Geschichte werden aus der Anwendungsdatenbank entfernt. Das kann nicht rückgängig gemacht werden.</p><form method="post" action="<?= escape(story_url($id,true)) ?>"><?php csrf_field(); ?><input type="hidden" name="action" value="delete_story"><label class="check"><input type="checkbox" name="confirm_delete" value="1" required>Geschichte endgültig löschen</label><button type="submit" class="action-caution">Jetzt löschen</button></form></details></section>
+<?php if(link_round($story)): $recovery=round_recovery($story); ?><section class="panel"><details class="recovery-code" <?= $recovery!==null?'open':'' ?>><summary>Privaten Verwaltungslink sichern</summary><p>Nur für dich. Ein neuer Link ersetzt den bisherigen.</p><?php if($recovery!==null): ?><code><?= escape(public_url(owner_backup_url($story,$recovery))??owner_backup_url($story,$recovery)) ?></code><button type="button" class="secondary" id="copy-recovery" hidden>Verwaltungslink kopieren</button><p id="recovery-status" role="status"></p><?php endif; ?><form method="post" action="<?= escape(story_url($id,true)) ?>"><?php csrf_field(); ?><button type="submit" class="secondary" name="action" value="renew_recovery">Neuen Verwaltungslink erzeugen</button></form></details></section><?php endif; ?>
+</div><aside class="panel admin-aside"><p class="eyebrow">Alles im Blick</p><h2>Deine Runde begleiten</h2><p>Teile den Einladungslink, passe die Spielregeln an und starte die Titelrunde, wenn eure Geschichte fertig ist.</p><a href="how-to.php#faq">Hilfe zur Verwaltung →</a><?php if(!link_round($story)): ?><form method="post" action="<?= escape(story_url($id, true)) ?>"><?php csrf_field(); ?><button class="action-quiet" type="submit" name="action" value="logout">Verwaltung abmelden</button></form><?php endif; ?></aside></div>
 <?php endif; ?>
 <p><a href="<?= escape(story_url($id)) ?>">Zur Geschichte</a></p>
 <?php page_end(); ?>

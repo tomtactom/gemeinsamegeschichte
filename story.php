@@ -121,7 +121,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if(!round_finale_access($story)||empty($story['next_round_id']))fail(403,'Neue Runde nicht verfügbar.');
         $new=find_story($conn,(int)$story['next_round_id']);
         if(!quick_round($new)||local_mode($new)||round_member($new,writer_key())===null)fail(403,'Kein Platz in der neuen Runde.');
-        if($new['is_private']&&no_participation_password($new))$_SESSION['open_story'][(int)$new['id']]=$new['access_key'];
+        if(link_round($new)||($new['is_private']&&no_participation_password($new)))$_SESSION['open_story'][(int)$new['id']]=$new['access_key'];
         elseif(!can_write($new))fail(403,'Zugang zur neuen Runde erforderlich.');
         redirect(story_url((int)$new['id']));
     } elseif ($action==='dice_reroll') {
@@ -157,7 +157,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     if($n!==(int)$locked['round_slots']){$goal=$locked['max_sentences']===null?null:(int)ceil((int)$locked['max_sentences']/(int)$locked['round_slots'])*$n;$conn->execute_query('UPDATE stories SET round_started=1,round_slots=?,local_count=?,decision_quorum=?,decision_every=?,max_sentences=? WHERE id=?',[$n,$n,$n,$n,$goal,$id]);}else $conn->execute_query('UPDATE stories SET round_started=1 WHERE id=?',[$id]);
                 }
             }$conn->commit();
-        }catch(Throwable $e){$conn->rollback();throw $e;}redirect(story_url($id));
+        }catch(Throwable $e){$conn->rollback();throw $e;}if(link_round($story))remember_player();redirect(story_url($id));
     } elseif ($action === 'author_guess') {
         if(!story_revealed($story)||!can_write($story)||!quick_round($story)||(local_mode($story)?!local_device_matches($story):round_member($story,writer_key())===null))fail(403,'Ratespiel nicht verfügbar.');
         $sentence=filter_var(input('sentence_id'),FILTER_VALIDATE_INT,['options'=>['min_range'=>1]]);
@@ -396,7 +396,7 @@ page_start($read ? $story['title'] : 'Private Geschichte',$seo);
 <?php $members=round_players($conn,$id);$member=local_mode($story)?null:round_member($story,writer_key());$host=authorized($story,'admin');$recovery=round_recovery($story); ?>
 <section class="panel round-lobby" id="round-lobby" data-state-url="<?= escape(story_url($id).'&view=state') ?>">
 <div class="field-heading art-heading"><h2><?= local_mode($story)?'Wer spielt mit?':'Wartet auf die anderen' ?></h2><?php story_art('lobby','small'); ?><?php info_tip('Spielstart',local_mode($story)?'Spielnamen sind optional. Reicht das Gerät nach jedem Zug weiter.':'Teile den Einladungslink. Wenn alle da sind, startet die Spielleitung die Runde.'); ?></div>
-<?php if($recovery!==null): ?><details class="recovery-code"><summary>Verwaltungscode sichern</summary><p>Nur hier angezeigt. Damit kannst du später die Runde verwalten.</p><code><?= escape($recovery) ?></code><button type="button" class="secondary" id="copy-recovery" hidden>Code kopieren</button><p id="recovery-status" role="status"></p></details><?php endif; ?>
+<?php if($recovery!==null): ?><details class="recovery-code"><summary>Privaten Verwaltungslink sichern</summary><p>Nur für dich. Damit kannst du die Verwaltung nach einem Browserwechsel wiederherstellen. Nicht an Mitspielende senden.</p><code><?= escape(link_round($story)?(public_url(owner_backup_url($story,$recovery))??owner_backup_url($story,$recovery)):$recovery) ?></code><button type="button" class="secondary" id="copy-recovery" hidden>Verwaltungslink kopieren</button><p id="recovery-status" role="status"></p></details><?php endif; ?>
 <?php if(local_mode($story)): if($host): ?><form method="post" action="<?= escape(story_url($id)) ?>"><?php csrf_field(); ?><input type="hidden" name="action" value="round_start"><div class="lobby-names"><?php for($seat=1;$seat<=(int)$story['round_slots'];$seat++): ?><label>Person <?= $seat ?><input name="player_<?= $seat ?>" placeholder="Person <?= $seat ?>" value="<?= escape($members[$seat-1]['name']??'') ?>" maxlength="40" autocomplete="off"></label><?php endfor; ?></div><button type="submit">Erste Runde starten</button></form><?php else: ?><p>Die Person, die die Runde erstellt hat, startet das Spiel.</p><?php endif;
 else: ?>
 <p id="lobby-count" role="status"><?= count($members) ?> von <?= (int)$story['round_slots'] ?> dabei</p><ol id="lobby-players" class="lobby-players"><?php foreach($members as $p): ?><li><?= escape($p['name']) ?></li><?php endforeach; ?></ol>
@@ -582,5 +582,5 @@ else: ?>
 <?php if (authorized($story, 'participation')): ?>
 <form method="post" action="<?= escape(story_url($id)) ?>"><?php csrf_field(); ?><button class="studio-quiet" name="action" value="logout" type="submit">Teilnahme abmelden</button></form>
 <?php endif; ?>
-<a class="studio-quiet" href="<?= escape(story_url($id, true)) ?>">Geschichte verwalten ↗</a></div></details></div>
+<?php if(!link_round($story)||authorized($story,'admin')): ?><a class="studio-quiet" href="<?= escape(story_url($id, true)) ?>">Geschichte verwalten ↗</a><?php endif; ?></div></details></div>
 </div><?php page_end(); ?>

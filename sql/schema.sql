@@ -31,6 +31,8 @@ CREATE TABLE IF NOT EXISTS stories (
     local_next TINYINT UNSIGNED NOT NULL DEFAULT 1,
     local_device CHAR(64) CHARACTER SET ascii COLLATE ascii_bin NULL,
     access_key CHAR(64) CHARACTER SET ascii COLLATE ascii_bin NULL,
+    owner_writer CHAR(64) CHARACTER SET ascii COLLATE ascii_bin NULL,
+    INDEX story_owner (owner_writer),
     participant_finish BOOLEAN NOT NULL DEFAULT FALSE,
     use_pixabay BOOLEAN NOT NULL DEFAULT TRUE,
     image_attempt_at BIGINT UNSIGNED NOT NULL DEFAULT 0,
