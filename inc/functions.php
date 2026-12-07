@@ -267,6 +267,15 @@ function info_tip(string $label,string $message):void{
     echo '<details class="info-tip"><summary aria-label="Hinweis: '.escape($label).'" title="'.escape($label).'"><span aria-hidden="true">i</span></summary><p class="info-content">'.escape($message).'</p></details>';
 }
 
+// Static artwork never contains private story data.
+function story_art(string $name,string $size='small'):void{
+    $names=['book','new-round','envelope','clue','lobby','decision','reverse','dice','mission','titles','finale','guide','admin','privacy','offline','contact'];
+    if(!in_array($name,$names,true))return;
+    if(!in_array($size,['small','medium','large','icon'],true))$size='small';
+    echo '<img class="story-art art-'.$size.'" data-story-art="'.escape($name).'" src="assets/story-art/'.escape($name).'.svg?v='.(int)filemtime(__DIR__.'/../assets/story-art/'.$name.'.svg').'" width="240" height="176" alt="" aria-hidden="true" decoding="async">';
+}
+function game_art(string $mode):string{return match($mode){'decision'=>'decision','reverse'=>'reverse','dice','emotion'=>'dice','secret'=>'mission',default=>'envelope'};}
+
 function page_start(string $title,array $seo=[]): void {
     $indexable=!empty($seo['index']) && ($_SERVER['REQUEST_METHOD']??'GET')==='GET';
     if($indexable) header_remove('X-Robots-Tag');
@@ -326,6 +335,8 @@ function page_start(string $title,array $seo=[]): void {
 <link rel="stylesheet" href="css/story-studio.css?v=<?= (int)filemtime(__DIR__.'/../css/story-studio.css') ?>">
 <script src="js/story-studio.js?v=<?= (int)filemtime(__DIR__.'/../js/story-studio.js') ?>" defer></script>
 <?php endif; ?>
+<link rel="stylesheet" href="css/story-art.css?v=<?= (int)filemtime(__DIR__.'/../css/story-art.css') ?>">
+<script src="js/story-art.js?v=<?= (int)filemtime(__DIR__.'/../js/story-art.js') ?>" defer></script>
 </head>
 <body>
 <a class="skip-link" href="#main">Zum Inhalt</a>

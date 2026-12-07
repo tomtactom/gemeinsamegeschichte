@@ -43,6 +43,8 @@ jobs:
           php -v
           find . -name '*.php' -print0 | xargs -0 -n1 php -l
           node --check js/main.js
+          node --check js/story-art.js
+          python3 tests/story_art.py
           node --check js/rounds.js
           node tests/turn_editor_test.js
           node --check js/pwa.js
